@@ -19,8 +19,7 @@ class Deploy
         private readonly CloudflareApi $api,
         private readonly ZoneDirectory $directory,
         private readonly CacheConfig $config,
-        private readonly AdminLocation $adminLocation,
-        private readonly RoutePlanner $planner,
+        private readonly DeploymentConfiguration $configuration,
         private readonly Routes $routes,
         private readonly LockManagerInterface $lock,
         private readonly FlagManager $flags,
@@ -96,26 +95,22 @@ class Deploy
             throw new LocalizedException(__('Worker "%1" already exists. Choose a name for a new managed Worker.', $worker));
         }
 
-        $plans = [];
+        $deployment = $zones === [] ? null : $this->configuration->build($zones);
+        $plans = $deployment['plans'] ?? [];
+        $adminRoutes = $deployment['adminRoutes'] ?? [];
         $existing = [];
-        $adminRoutes = [];
-        if ($zones !== []) {
-            [$adminHost, $adminPath, $dedicated] = $this->adminLocation->resolve();
-            $routeBypassPaths = $this->config->getWorkerRouteBypassPaths();
-            foreach ($zones as $id => $domain) {
-                $plans[$id] = $this->planner->plan(
-                    $domain,
-                    $worker,
-                    $adminHost,
-                    $adminPath,
-                    $dedicated,
-                    $routeBypassPaths
-                );
-                $existing[$id] = $this->routes->getExisting($id);
-                $this->checkConflicts($domain, $plans[$id], $existing[$id], $state['routes'][$id] ?? []);
-                $adminRoutes[$id] = $this->planner->getAdminBypassPattern($domain, $adminHost, $adminPath, $dedicated);
-            }
+        foreach ($zones as $id => $domain) {
+            $existing[$id] = $this->routes->getExisting($id);
+            $this->checkConflicts($domain, $plans[$id], $existing[$id], $state['routes'][$id] ?? []);
         }
+
+        // A route removal can fail before the upload. Keep the last successful hash until all steps finish.
+        $state += ['worker' => $worker, 'routes' => []];
+        $state['deployment_incomplete'] = true;
+        if ($zones !== [] && (!$wasActive || empty($state['cache_namespace']))) {
+            $state['cache_namespace'] = bin2hex(random_bytes(16));
+        }
+        $this->flags->saveFlag($key, $state);
 
         $result = ['zones' => $availableZones, 'results' => []];
         if (!$this->removeDeselectedRoutes($availableZones, $state, $key, $result['results'])) {
@@ -128,19 +123,14 @@ class Deploy
                 ];
             }
             $this->cacheEngine->useVarnish();
+            unset($state['configuration_hash'], $state['deployed_versions'], $state['deployment_incomplete']);
+            $this->flags->saveFlag($key, $state);
             return $result + ['message' => (string) ($wasActive
                 ? __('No zones selected. Magento switched to Varnish.')
                 : __('No zones selected. Magento-managed route cleanup complete.'))];
         }
 
-        // Record the attempt before uploading so an interrupted request can be retried.
-        $state += ['worker' => $worker, 'routes' => []];
         $originalRoutes = $state['routes'];
-        if (!$wasActive || empty($state['cache_namespace'])) {
-            $state['cache_namespace'] = bin2hex(random_bytes(16));
-        }
-        $this->flags->saveFlag($key, $state);
-
         // Keep Admin traffic off the Worker when switching to a version that relies on routes.
         foreach (array_filter($adminRoutes) as $id => $pattern) {
             try {
@@ -162,8 +152,9 @@ class Deploy
                 ];
             }
         }
-        $this->upload($workerPath, $state['cache_namespace']);
-        if ($this->api->getActiveDeployment() === null) {
+        $this->upload($workerPath, $state['cache_namespace'], $deployment);
+        $active = $this->api->getActiveDeployment();
+        if ($active === null) {
             throw new LocalizedException(__('Cloudflare has not confirmed an active Worker deployment. Retry Start Deploy.'));
         }
 
@@ -191,6 +182,10 @@ class Deploy
         if (!$failed) {
             try {
                 $this->cacheEngine->enableCloudflare();
+                $state['configuration_hash'] = $deployment['hash'];
+                $state['deployed_versions'] = $active['versions'];
+                unset($state['deployment_incomplete']);
+                $this->flags->saveFlag($key, $state);
                 return $result + ['message' => (string) __('Worker deployed. Magento is using Cloudflare CDN.')];
             } catch (LocalizedException $exception) {
                 $result['error'] = $exception->getMessage();
@@ -291,19 +286,13 @@ class Deploy
         return $complete;
     }
 
-    private function upload(string $workerPath, string $cacheNamespace): void
+    private function upload(string $workerPath, string $cacheNamespace, array $deployment): void
     {
-        $variables = [
-            'DEBUG' => $this->config->getWorkerDebug() ? 'true' : 'false',
-            'DEFAULT_TTL' => (string) $this->config->getWorkerTtl(),
-            'HFP_TTL' => (string) $this->config->getWorkerHfpTtl(),
-            'BYPASS_PATHS' => $this->config->getWorkerBypassPaths(),
-            'MAGENTO_CACHE_NAMESPACE' => $cacheNamespace,
-        ];
-        $module = 'FPC-worker.js';
+        $variables = $deployment['bindings'] + ['MAGENTO_CACHE_NAMESPACE' => $cacheNamespace];
+        $module = DeploymentConfiguration::SCRIPT;
         $metadata = $this->json->serialize([
             'main_module' => $module,
-            'compatibility_date' => '2024-11-11',
+            'compatibility_date' => DeploymentConfiguration::COMPATIBILITY_DATE,
             'bindings' => array_map(
                 static fn(string $name, string $text): array => ['type' => 'plain_text', 'name' => $name, 'text' => $text],
                 array_keys($variables),
@@ -312,7 +301,7 @@ class Deploy
         ]);
         $this->api->request('PUT', $workerPath, [
             'metadata' => new \CURLStringFile($metadata, 'metadata.json', 'application/json'),
-            $module => new \CURLFile(dirname(__DIR__, 2) . '/CFWorker/' . $module, 'application/javascript+module', $module),
+            $module => new \CURLStringFile($deployment['script'], $module, 'application/javascript+module'),
         ], true);
         $this->api->request('POST', $workerPath . '/subdomain', ['enabled' => false, 'previews_enabled' => false]);
     }

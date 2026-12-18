@@ -9,6 +9,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             selectAll = table.find('[data-role="select-all-zones"]'),
             savedSelection = selection.val(),
             details = root.find('[data-role="deployment-details"]'),
+            configuration = root.find('[data-role="configuration"]'),
             message = root.find('[data-role="deployment-message"]'),
             buttons = root.find('button[data-action]'),
             deleteButton = buttons.filter('[data-action="delete"]'),
@@ -27,6 +28,9 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             isCloudflare,
             busy = false,
             credentialsChanged = false;
+
+        // Magento renders the zone field's tooltip after the entire Worker Management panel.
+        root.siblings('.tooltip').insertAfter(selectAll.closest('label'));
 
         function request(action, data) {
             return $.ajax({
@@ -100,6 +104,30 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             feedback.text(selection.val() === savedSelection ? '' : $t('Save Configuration to apply the zone selection.'));
         });
 
+        function showConfigurationStatus(state) {
+            var labels = {
+                    current: $t('Up to Date'),
+                    required: $t('Redeployment Required'),
+                    incomplete: $t('Deployment Incomplete'),
+                    unverified: $t('Not Verified'),
+                    inactive: $t('No Zones Selected'),
+                    not_deployed: $t('Not Deployed')
+                },
+                hints = {
+                    required: $t('Click Start Deploy to apply the saved configuration to the selected zones.'),
+                    incomplete: $t('The last operation did not finish. Resolve any errors and retry the operation.'),
+                    unverified: $t('Magento cannot confirm that the active version matches the saved settings. Run Start Deploy to synchronize them.')
+                };
+
+            if (state === 'current' || state === 'inactive' || state === 'not_deployed') {
+                $('[data-role="sr-cloudflare-redeploy"]').closest('.message-warning').remove();
+            }
+            configuration.prop('hidden', !state);
+            configuration.attr('data-state', state || '');
+            configuration.find('[data-role="configuration-status"]').text(labels[state] || '');
+            configuration.find('[data-role="configuration-hint"]').text(hints[state] || '');
+        }
+
         function refreshDeployment() {
             if (statusRequest) {
                 statusRequest.abort();
@@ -108,6 +136,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             canDeploy = false;
             updateButtons();
             details.prop('hidden', true);
+            showConfigurationStatus();
             message.text($t('Loading deployment status…'));
             statusRequest = request('status').done(function (response) {
                 var deployment = response.deployment,
@@ -129,6 +158,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                 if (response.zones) {
                     showZones(response.zones, response.unavailableZoneIds || []);
                 }
+                showConfigurationStatus(response.configurationStatus);
                 if (response.error || !deployment) {
                     message.text(response.error || $t('Worker has not been deployed yet.'));
                     return;
@@ -171,6 +201,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             table.prop('hidden', true);
             details.prop('hidden', true);
             message.empty();
+            showConfigurationStatus();
             feedback.text($t('Save Configuration to use the updated settings.'));
         });
 

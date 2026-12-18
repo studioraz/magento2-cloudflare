@@ -12,6 +12,7 @@ use SR\Cloudflare\Config\CacheConfig;
 use SR\Cloudflare\Exception\CloudflareApiException;
 use SR\Cloudflare\Model\CloudflareApi;
 use SR\Cloudflare\Model\Worker\CacheEngine;
+use SR\Cloudflare\Model\Worker\ConfigurationStatus;
 use SR\Cloudflare\Model\Worker\Delete as DeleteWorker;
 use SR\Cloudflare\Model\Worker\Deploy as DeployWorker;
 use SR\Cloudflare\Model\ZoneDirectory;
@@ -28,7 +29,8 @@ class Status extends Action implements HttpPostActionInterface
         private readonly ZoneDirectory $zones,
         private readonly DeleteWorker $deleteWorker,
         private readonly DeployWorker $deployWorker,
-        private readonly CacheEngine $cacheEngine
+        private readonly CacheEngine $cacheEngine,
+        private readonly ConfigurationStatus $configurationStatus
     ) {
         parent::__construct($context);
     }
@@ -51,7 +53,9 @@ class Status extends Action implements HttpPostActionInterface
         ];
         try {
             $data['deployment'] = $this->api->getActiveDeployment();
+            $data['configurationStatus'] = $this->configurationStatus->forDeployment($data['deployment']);
         } catch (CloudflareApiException $exception) {
+            $data['configurationStatus'] = $this->configurationStatus->forDeployment(null, false);
             $data['error'] = $exception->getMessage();
         }
         return $result->setData($data);

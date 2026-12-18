@@ -80,10 +80,11 @@
                     <config_path>srcloudflare/worker/name</config_path>
                 </field>
 
-                <field id="worker_management" translate="label comment" sortOrder="34" type="text"
+                <field id="worker_management" translate="label comment tooltip" sortOrder="34" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Worker Management</label>
-                    <comment>Save the credentials and zone selection, then run Test Credentials. Start Deploy switches Magento to Cloudflare CDN after configuring the Worker and its routes. Delete Worker switches Cloudflare CDN back to Varnish.</comment>
+                    <tooltip>Changing the selected zones requires a Worker redeployment. Save the configuration, run Test Credentials, then click Start Deploy.</tooltip>
+                    <comment>Test Credentials checks access to the saved zones. Start Deploy activates Cloudflare CDN for the selected zones. Delete Worker switches Magento back to Varnish.</comment>
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\Worker</frontend_model>
                     <backend_model>SR\Cloudflare\Model\System\Config\Backend\ZoneSelection</backend_model>
                     <config_path>srcloudflare/cache/zone_selection</config_path>
@@ -108,7 +109,9 @@
                         <config_path>system/full_page_cache/caching_application</config_path>
                     </field>
                     <field id="ttl" extends="system/full_page_cache/ttl"
-                           sortOrder="5" showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                           translate="label comment tooltip" sortOrder="5" showInDefault="1" showInWebsite="0"
+                           showInStore="0" canRestore="1">
+                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
                         <config_path>system/full_page_cache/ttl</config_path>
                     </field>
                 </group>
@@ -159,24 +162,27 @@
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Worker Configuration</label>
 
-                    <field id="debug" translate="label comment" sortOrder="10" type="select"
+                    <field id="debug" translate="label comment tooltip" sortOrder="10" type="select"
                            showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                         <label>Worker Debug Mode</label>
                         <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                        <comment>Enables diagnostic response headers after deployment.</comment>
+                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
+                        <comment>Adds diagnostic headers to Worker responses for cache troubleshooting.</comment>
                         <config_path>srcloudflare/worker/debug</config_path>
                     </field>
-                    <field id="hfp_ttl" translate="label comment" sortOrder="30" type="text"
+                    <field id="hfp_ttl" translate="label comment tooltip" sortOrder="30" type="text"
                            showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                         <label>Hit-For-Pass TTL (seconds)</label>
                         <validate>validate-digits</validate>
+                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
                         <comment>Lifetime of markers for responses the Worker cannot cache. Defaults to 120 seconds.</comment>
                         <config_path>srcloudflare/worker/hfp_ttl</config_path>
                     </field>
-                    <field id="bypass_paths" translate="label comment" sortOrder="40" type="textarea"
+                    <field id="bypass_paths" translate="label comment tooltip" sortOrder="40" type="textarea"
                            showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                         <label>Additional Bypass Paths</label>
-                        <comment><![CDATA[Enter paths such as <code>/api</code> or <code>/rest</code>, one per line or separated by commas. The Worker uses these paths to skip caching for matching requests. Save the configuration and run Start Deploy to apply changes.]]></comment>
+                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
+                        <comment><![CDATA[Enter paths such as <code>/api</code> or <code>/rest</code>, one per line or separated by commas. The Worker uses these paths to skip caching for matching requests.]]></comment>
                         <config_path>srcloudflare/worker/bypass_paths</config_path>
                     </field>
                 </group>
@@ -193,10 +199,11 @@
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\DefaultWorkerRoutes</frontend_model>
                 </field>
 
-                <field id="bypass_paths" translate="label comment" sortOrder="20" type="text"
+                <field id="bypass_paths" translate="label comment tooltip" sortOrder="20" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Additional Bypass Routes</label>
-                    <comment><![CDATA[Add one path per row, such as <code>/api</code> or <code>/feeds</code>. Magento creates a route such as <code>/feeds/*</code> without a Worker for the domain and subdomains of each selected zone. Save the configuration and run Start Deploy to apply changes.]]></comment>
+                    <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
+                    <comment><![CDATA[Add one path per row, such as <code>/api</code> or <code>/feeds</code>. Magento creates a route such as <code>/feeds/*</code> without a Worker for the domain and subdomains of each selected zone.]]></comment>
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\AdditionalBypassRoutes</frontend_model>
                     <backend_model>SR\Cloudflare\Model\System\Config\Backend\BypassRoutes</backend_model>
                 </field>

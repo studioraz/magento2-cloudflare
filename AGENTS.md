@@ -1,5 +1,5 @@
 <!-- Managed by agent: keep guidance consistent with this module's source. -->
-<!-- Last updated: 2026-11-20 -->
+<!-- Last updated: 2026-12-18 -->
 
 # AGENTS.md
 
@@ -13,14 +13,12 @@
 
 ## Commands
 
-Run from this module's root. The package has no Composer scripts or standalone Magento installation.
+Run the Worker checks from the module root. The package has no Composer scripts or standalone Magento installation. Use the host project's command wrapper for Magento checks (`ddev n98` in All4pet).
 
 | Task | Command |
 |------|---------|
 | Worker syntax | `node --input-type=module --check < CFWorker/FPC-worker.js` |
 | Worker tests | `node --test Test/Unit/CFWorker/FPCWorkerTest.mjs` |
-
-Magento runtime checks use the host project and its command wrapper; in All4pet, use `ddev n98`.
 
 ## File Map
 
@@ -39,6 +37,10 @@ Magento runtime checks use the host project and its command wrapper; in All4pet,
 - Origin fetches use `cache: 'no-store'`; require compatibility date 2024-11-11 or later, or `cache_option_enabled`. Do not combine this option with `cf.cacheTtl`.
 - Cache API storage is local to each data center. Magento passes Worker bindings on upload, including the global FPC TTL.
 - Change the global cache application through `Model/Worker/CacheEngine.php`. A successful write to `env.php` also updates the Magento `system` configuration hash before reinitializing configuration. Preserve the current engine until deployment and selected routes succeed.
+- Build the Worker payload and comparison hash together in `Model/Worker/DeploymentConfiguration.php`. Store the hash and active versions only after the upload, route synchronization and cache switch succeed. Keep the incomplete marker on partial failures. Never include API tokens or the generated cache namespace in the comparison.
+- `Plugin/Adminhtml/WorkerConfigurationNotice.php` compares effective configuration before and after a default-scope save. Keep saves local and deployment manual. `Model/Worker/ConfigurationStatus.php` compares against the last successful deployment for this account and Worker.
+- Keep redeployment tooltips on the global Worker settings, route exclusions, zone selection and TTL alias. Only add the Worker reminder to Magento's native public TTL field when Cloudflare CDN is selected. Preserve any other tooltip on that field.
+- Test tooltips in the full Admin configuration form with Use system value checked and unchecked. Verify that the help icon and checkbox have separate click targets.
 - Keep sending tag purges to deselected zones while the Worker still serves their routes. Verify a zone was deleted before pruning its tracking and queued purges.
 - Stored `Cache-Tag` values must preserve Magento tags and the hostname tag format from `CacheConfig::getSiteTag()` so PHP purge requests match Worker entries.
 - Verify deployed headers, login/logout context separation, and purge behavior in the target environment; local mocks alone do not establish Cloudflare behavior.

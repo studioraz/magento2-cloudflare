@@ -6,10 +6,14 @@ namespace SR\Cloudflare\Test\Unit\Plugin\Adminhtml;
 
 use Magento\Config\Controller\Adminhtml\System\Config\Save;
 use Magento\Config\Model\Config\Reader\Source\Deployed\SettingChecker;
+use Magento\Config\Model\Config\Structure\Element\Field;
 use Magento\Config\Model\Config\Structure\ElementVisibilityInterface;
+use Magento\Framework\App\Cache\StateInterface;
+use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\AuthorizationInterface;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\PageCache\Model\Config as PageCacheConfig;
+use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SR\Cloudflare\Config\CacheConfig;
@@ -17,6 +21,49 @@ use SR\Cloudflare\Plugin\Adminhtml\FullPageCacheFields;
 
 class FullPageCacheFieldsTest extends TestCase
 {
+    #[DataProvider('tooltipCases')]
+    public function testRedeployTooltipIsLimitedToNativeTtlWithCloudflare(
+        string $path,
+        int $engine,
+        bool $expected
+    ): void {
+        $field = $this->createMock(Field::class);
+        $field->method('getPath')->willReturn($path);
+        $scope = $this->createMock(ScopeConfigInterface::class);
+        $scope->method('getValue')->with(PageCacheConfig::XML_PAGECACHE_TYPE)->willReturn((string) $engine);
+        $config = new CacheConfig(
+            $scope,
+            $this->createMock(StoreManagerInterface::class),
+            $this->createMock(StateInterface::class)
+        );
+        $plugin = new FullPageCacheFields(
+            $this->createMock(AuthorizationInterface::class),
+            $this->createMock(SettingChecker::class),
+            $config
+        );
+        $original = __('Existing tooltip');
+        $result = $plugin->afterGetTooltip($field, $original);
+        if ($expected) {
+            self::assertStringContainsString('Start Deploy', (string) $plugin->afterGetTooltip($field, ''));
+            self::assertStringStartsWith('Existing tooltip<br/>', (string) $result);
+            self::assertStringContainsString('Start Deploy', (string) $result);
+        } else {
+            self::assertSame($original, $result);
+            self::assertSame('', $plugin->afterGetTooltip($field, ''));
+        }
+    }
+
+    public static function tooltipCases(): array
+    {
+        return [
+            'Cloudflare' => [PageCacheConfig::XML_PAGECACHE_TTL, CacheConfig::CLOUDFLARE, true],
+            'Built-in' => [PageCacheConfig::XML_PAGECACHE_TTL, PageCacheConfig::BUILT_IN, false],
+            'Varnish' => [PageCacheConfig::XML_PAGECACHE_TTL, PageCacheConfig::VARNISH, false],
+            'alias already has a tooltip' => ['srcloudflare/cache/magento_cache/ttl', CacheConfig::CLOUDFLARE, false],
+            'unrelated field' => [PageCacheConfig::XML_PAGECACHE_TYPE, CacheConfig::CLOUDFLARE, false],
+        ];
+    }
+
     #[DataProvider('ttlValues')]
     public function testPreservesTheSubmittedTtlForNativeValidation(array $submitted): void
     {

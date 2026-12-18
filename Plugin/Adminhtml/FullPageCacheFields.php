@@ -6,6 +6,7 @@ namespace SR\Cloudflare\Plugin\Adminhtml;
 
 use Magento\Config\Controller\Adminhtml\System\Config\Save;
 use Magento\Config\Model\Config\Reader\Source\Deployed\SettingChecker;
+use Magento\Config\Model\Config\Structure\Element\Field;
 use Magento\Config\Model\Config\Structure\ElementVisibilityInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\AuthorizationInterface;
@@ -28,6 +29,21 @@ class FullPageCacheFields
         private readonly SettingChecker $settingChecker,
         private readonly CacheConfig $cacheConfig
     ) {
+    }
+
+    /** The Cloudflare alias has its own tooltip even before the first deployment. */
+    public function afterGetTooltip(Field $subject, mixed $tooltip): mixed
+    {
+        if ($subject->getPath() !== PageCacheConfig::XML_PAGECACHE_TTL
+            || !$this->cacheConfig->isCloudflareApplication()
+        ) {
+            return $tooltip;
+        }
+
+        $notice = __(
+            'Changing this TTL requires a Worker redeployment. Save the configuration and click Start Deploy in Cloudflare Cache.'
+        );
+        return $tooltip ? $tooltip . '<br/>' . $notice : $notice;
     }
 
     public function afterIsDisabled(ElementVisibilityInterface $subject, bool $disabled, string $path): bool

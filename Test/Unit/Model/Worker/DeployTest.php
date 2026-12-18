@@ -18,6 +18,7 @@ use SR\Cloudflare\Exception\CloudflareApiException;
 use SR\Cloudflare\Model\CloudflareApi;
 use SR\Cloudflare\Model\Worker\AdminLocation;
 use SR\Cloudflare\Model\Worker\Deploy;
+use SR\Cloudflare\Model\Worker\DeploymentConfiguration;
 use SR\Cloudflare\Model\Worker\CacheEngine;
 use SR\Cloudflare\Model\Worker\Credentials;
 use SR\Cloudflare\Model\Worker\RoutePlanner;
@@ -107,7 +108,12 @@ class DeployTest extends TestCase
         self::assertSame(array_values($expectedZones), array_keys($result['results']));
         self::assertSame(1, $uploads);
         $firstRoutes = $routes;
+        $hash = $state['configuration_hash'];
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $hash);
+        self::assertSame(['version'], $state['deployed_versions']);
+        self::assertArrayNotHasKey('deployment_incomplete', $state);
         $deploy->execute();
+        self::assertSame($hash, $state['configuration_hash']);
         self::assertSame(2, $uploads);
         self::assertSame($firstRoutes, $routes);
         self::assertArrayNotHasKey('script', $routes['/zones/zone-a/workers/routes']['example.com/shop/control-panel*']);
@@ -166,6 +172,8 @@ class DeployTest extends TestCase
         ], $requests);
         self::assertStringContainsString('Could not configure the Magento Admin bypass in example.com.', $result['error']);
         self::assertSame([], $state['routes']);
+        self::assertTrue($state['deployment_incomplete']);
+        self::assertArrayNotHasKey('configuration_hash', $state);
     }
 
     #[DataProvider('routeCleanupCases')]
@@ -193,7 +201,7 @@ class DeployTest extends TestCase
         if (!$hasUnmanagedBindings) {
             unset($routes['manual-route'], $routes['replacement-route']);
         }
-        $state = ['worker' => 'magento-fpc', 'routes' => ['zone-b' => $owned]];
+        $state = ['worker' => 'magento-fpc', 'routes' => ['zone-b' => $owned], 'configuration_hash' => 'previous'];
         $uploads = 0;
         $failDelete = $failFirstAttempt;
 
@@ -257,6 +265,8 @@ class DeployTest extends TestCase
             self::assertSame(0, $uploads);
             self::assertArrayNotHasKey('worker-route', $state['routes']['zone-b']);
             self::assertArrayHasKey('bypass-route', $state['routes']['zone-b']);
+            self::assertTrue($state['deployment_incomplete']);
+            self::assertSame('previous', $state['configuration_hash']);
             $failDelete = false;
         }
 
@@ -269,6 +279,10 @@ class DeployTest extends TestCase
         self::assertArrayNotHasKey('zone-b', $state['routes']);
         self::assertSame($hasUnmanagedBindings ? 'example.org' : null, $state['unmanaged_zones']['zone-b'] ?? null);
         self::assertSame($cleanupOnly ? 0 : 1, $uploads);
+        self::assertSame(isset($result['error']), !empty($state['deployment_incomplete']));
+        if ($cleanupOnly && !isset($result['error'])) {
+            self::assertArrayNotHasKey('configuration_hash', $state);
+        }
         self::assertSame(!$cleanupOnly, isset($result['results']['example.com']));
     }
 
@@ -354,8 +368,10 @@ class DeployTest extends TestCase
     }
 
     #[DataProvider('initialDeploymentOutcomes')]
-    public function testSwitchesOnlyAfterAllRoutesAndRollsBackAnIncompleteFirstActivation(bool $fail): void
-    {
+    public function testSwitchesOnlyAfterAllRoutesAndRollsBackAnIncompleteFirstActivation(
+        bool $fail,
+        bool $switchFails = false
+    ): void {
         $state = [];
         $routes = [];
         $uploaded = false;
@@ -396,24 +412,30 @@ class DeployTest extends TestCase
         );
         $engine = $this->createMock(CacheEngine::class);
         $engine->expects($fail ? self::never() : self::once())->method('enableCloudflare')->willReturnCallback(
-            static function () use (&$routes): void {
+            static function () use (&$routes, $switchFails): void {
                 foreach ($routes as $zoneRoutes) {
                     self::assertCount(2, array_column($zoneRoutes, 'script'));
+                }
+                if ($switchFails) {
+                    throw new LocalizedException(__('Cache switch failed.'));
                 }
             }
         );
 
         $result = $this->createDeployment($api, $config, $state, cacheEngine: $engine)->execute();
 
-        self::assertSame($fail, isset($result['error']));
+        $incomplete = $fail || $switchFails;
+        self::assertSame($incomplete, isset($result['error']));
+        self::assertSame($incomplete, !empty($state['deployment_incomplete']));
+        self::assertSame(!$incomplete, isset($state['configuration_hash']));
         foreach ($routes as $zoneRoutes) {
-            self::assertCount($fail ? 0 : 2, array_column($zoneRoutes, 'script'));
+            self::assertCount($incomplete ? 0 : 2, array_column($zoneRoutes, 'script'));
         }
     }
 
     public static function initialDeploymentOutcomes(): array
     {
-        return ['success' => [false], 'one zone fails' => [true]];
+        return ['success' => [false], 'one zone fails' => [true], 'switch fails' => [false, true]];
     }
 
     private function createDeployment(
@@ -447,12 +469,16 @@ class DeployTest extends TestCase
             $api,
             new ZoneDirectory($config, $api, $flags),
             $config,
-            new AdminLocation(
-                $url,
-                $this->createMock(ScopeConfigInterface::class),
-                $this->createMock(StoreManagerInterface::class)
+            new DeploymentConfiguration(
+                $config,
+                new AdminLocation(
+                    $url,
+                    $this->createMock(ScopeConfigInterface::class),
+                    $this->createMock(StoreManagerInterface::class)
+                ),
+                new RoutePlanner(),
+                new Json()
             ),
-            new RoutePlanner(),
             new Routes($api, $flags),
             $lock,
             $flags,

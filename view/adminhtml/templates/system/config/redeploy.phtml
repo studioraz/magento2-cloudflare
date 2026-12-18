@@ -1,0 +1,9 @@
+<?php
+/** @var \Magento\Framework\Escaper $escaper */
+?>
+<span data-role="sr-cloudflare-redeploy">
+    <strong><?= $escaper->escapeHtml(__('Worker redeployment required.')) ?></strong>
+    <?= $escaper->escapeHtml(__(
+        'Magento saved your changes. To apply them in Cloudflare, click Start Deploy under Cloudflare Cache > Worker Management.'
+    )) ?>
+</span>

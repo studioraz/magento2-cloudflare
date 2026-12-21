@@ -209,6 +209,12 @@ class CloudflareApiTest extends TestCase
         $config->method('getWorkerName')->willReturn('magento-fpc');
         $factory = $this->createMock(CurlAdapterFactory::class);
         $factory->method('create')->willReturn($client);
-        return new CloudflareApi($config, $factory, new Json(), $logger ?? new NullLogger());
+        return new CloudflareApi(
+            $config,
+            $factory,
+            new Json(),
+            $logger ?? new NullLogger(),
+            $this->createStub(\SR\Cloudflare\Model\PurgeQueue\Limiter::class)
+        );
     }
 }

@@ -38,6 +38,10 @@ class CacheFileHandler extends LoggerDebugHandler
             return false;
         }
 
+        if ($record['level'] >= \Monolog\Logger::INFO) {
+            return true;
+        }
+
         return (bool) $this->config->getValue(Config::KEY_CONFIG_DEBUG, self::CONFIG_GROUP);
     }
 }

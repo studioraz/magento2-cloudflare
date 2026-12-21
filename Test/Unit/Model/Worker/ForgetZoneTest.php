@@ -16,7 +16,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SR\Cloudflare\Config\CacheConfig;
 use SR\Cloudflare\Model\CloudflareApi;
-use SR\Cloudflare\Model\PurgeQueue\QueueRepository;
 use SR\Cloudflare\Model\Worker\CacheEngine;
 use SR\Cloudflare\Model\Worker\Credentials;
 use SR\Cloudflare\Model\Worker\ForgetZone;
@@ -34,7 +33,7 @@ class ForgetZoneTest extends TestCase
         array $availableZones,
         ?string $savedSelection,
         bool $lockedSelection = false,
-        bool $queueFails = false
+        bool $commitFails = false
     ): void {
         $zoneWasAvailable = isset($availableZones[self::DELETED]);
         $canRemove = !$zoneWasAvailable && !$lockedSelection;
@@ -70,7 +69,7 @@ class ForgetZoneTest extends TestCase
                 return true;
             }
         );
-        $flags->expects($canRemove && !$queueFails ? self::once() : self::never())
+        $flags->expects($canRemove ? self::once() : self::never())
             ->method('deleteFlag')->with($key . '_verified');
         $configWriter = $this->createMock(WriterInterface::class);
         if ($savedSelection === null) {
@@ -79,25 +78,18 @@ class ForgetZoneTest extends TestCase
             $configWriter->expects(self::once())->method('save')->with(CacheConfig::ZONE_SELECTION_PATH, $savedSelection);
         }
         $systemConfig = $this->createMock(ReinitableConfigInterface::class);
-        $systemConfig->expects($savedSelection !== null && !$queueFails ? self::once() : self::never())->method('reinit')
+        $systemConfig->expects($savedSelection !== null && !$commitFails ? self::once() : self::never())->method('reinit')
             ->willReturnCallback(static function () use (&$selection, $savedSelection, $systemConfig) {
                 $selection = $savedSelection === 'none' ? [] : [$savedSelection];
                 return $systemConfig;
             });
-        $queue = $this->createMock(QueueRepository::class);
-        $queue->expects($canRemove ? self::once() : self::never())->method('withWriteLock')
-            ->willReturnCallback(static fn(callable $operation) => $operation());
-        $queue->expects($canRemove ? self::once() : self::never())->method('deleteForZone')->with(self::DELETED)
-            ->willReturnCallback(static function () use ($queueFails): int {
-                if ($queueFails) {
-                    throw new LocalizedException(__('Unable to delete purge jobs.'));
-                }
-                return 2;
-            });
         $connection = $this->createMock(AdapterInterface::class);
         $connection->expects($canRemove ? self::once() : self::never())->method('beginTransaction');
-        $connection->expects($canRemove && !$queueFails ? self::once() : self::never())->method('commit');
-        $connection->expects($queueFails ? self::once() : self::never())->method('rollBack');
+        $commit = $connection->expects($canRemove ? self::once() : self::never())->method('commit');
+        if ($commitFails) {
+            $commit->willThrowException(new LocalizedException(__('Unable to save zone changes.')));
+        }
+        $connection->expects($commitFails ? self::once() : self::never())->method('rollBack');
         $resource = $this->createMock(ResourceConnection::class);
         $resource->method('getConnection')->willReturn($connection);
         $lock = $this->createMock(LockManagerInterface::class);
@@ -113,7 +105,6 @@ class ForgetZoneTest extends TestCase
             $configWriter,
             $systemConfig,
             $settingChecker,
-            $queue,
             $resource,
             $lock
         );
@@ -124,9 +115,9 @@ class ForgetZoneTest extends TestCase
             $service->execute(self::ACCOUNT, self::DELETED);
             return;
         }
-        if ($lockedSelection || $queueFails) {
+        if ($lockedSelection || $commitFails) {
             $this->expectException(LocalizedException::class);
-            $this->expectExceptionMessage($lockedSelection ? 'locked zone selection' : 'Unable to delete purge jobs.');
+            $this->expectExceptionMessage($lockedSelection ? 'locked zone selection' : 'Unable to save zone changes.');
             $service->execute(self::ACCOUNT, self::DELETED);
             return;
         }
@@ -148,7 +139,7 @@ class ForgetZoneTest extends TestCase
             'explicit selection' => [[self::KEPT, self::DELETED], $available, self::KEPT],
             'still available' => [null, $available + [self::DELETED => 'example.org'], null],
             'locked selection' => [[self::KEPT, self::DELETED], $available, null, true],
-            'queue cleanup fails' => [[self::KEPT, self::DELETED], $available, self::KEPT, false, true],
+            'commit fails' => [[self::KEPT, self::DELETED], $available, self::KEPT, false, true],
         ];
     }
 }

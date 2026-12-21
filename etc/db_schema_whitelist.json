@@ -21,5 +21,15 @@
             "PRIMARY": true,
             "STUDIORAZ_CLOUDFLARE_PURGE_QUEUE_PURGE_TYPE_PURGE_VALUE_HASH": true
         }
+    },
+    "studioraz_cloudflare_purge_state": {
+        "column": {
+            "state_key": true,
+            "payload": true,
+            "updated_at": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
     }
 }

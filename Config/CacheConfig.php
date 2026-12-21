@@ -27,13 +27,10 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
     private const KEY_API_TOKEN = 'api_token';
     private const KEY_API_URL = 'api_url';
     private const KEY_ZONE_SELECTION = 'zone_selection';
-    private const KEY_ASYNC_PURGE = 'async_purge';
     private const KEY_PURGE_BATCH_SIZE = 'purge_batch_size';
-    private const KEY_PURGE_MAX_REQUESTS_PER_CRON = 'purge_max_requests_per_cron';
     private const KEY_PURGE_MAX_ATTEMPTS = 'purge_max_attempts';
 
     public const CLOUDFLARE_MAX_PURGE_OPERATIONS_PER_REQUEST = 100;
-    public const CLOUDFLARE_PRO_PURGE_BUCKET_SIZE = 25;
     public const DEFAULT_PURGE_MAX_ATTEMPTS = 10;
 
     private ?string $siteTag = null;
@@ -133,14 +130,9 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return sprintf((string) $this->getApiUrl(), (string) $this->getZoneId());
     }
 
-    public function isAsyncPurgeEnabled(): bool
-    {
-        return (bool) $this->getValue(self::KEY_ASYNC_PURGE, self::DEFAULT_PATH_GROUP);
-    }
-
     public function getPurgeBatchSize(): int
     {
-        $value = (int) $this->getValue(self::KEY_PURGE_BATCH_SIZE, self::DEFAULT_PATH_GROUP);
+        $value = (int) $this->getGlobalValue(self::KEY_PURGE_BATCH_SIZE);
 
         if ($value <= 0) {
             return self::CLOUDFLARE_MAX_PURGE_OPERATIONS_PER_REQUEST;
@@ -149,20 +141,27 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return min($value, self::CLOUDFLARE_MAX_PURGE_OPERATIONS_PER_REQUEST);
     }
 
-    public function getPurgeMaxRequestsPerCronRun(): int
+    public function getPurgeRequestsPerSecond(): float
     {
-        $value = (int) $this->getValue(self::KEY_PURGE_MAX_REQUESTS_PER_CRON, self::DEFAULT_PATH_GROUP);
+        $rate = (float) $this->getGlobalValue('purge_requests_per_second');
+        return $rate > 0 ? $rate : 4.0;
+    }
 
-        if ($value <= 0) {
-            return self::CLOUDFLARE_PRO_PURGE_BUCKET_SIZE;
-        }
+    public function getPurgeBucketSize(): int
+    {
+        $size = (int) $this->getGlobalValue('purge_bucket_size');
+        return $size > 0 ? $size : 20;
+    }
 
-        return $value;
+    public function getApiRequestLimit(): int
+    {
+        $limit = (int) $this->getGlobalValue('api_requests_per_five_minutes');
+        return $limit > 0 ? $limit : 1080;
     }
 
     public function getPurgeMaxAttempts(): int
     {
-        $value = (int) $this->getValue(self::KEY_PURGE_MAX_ATTEMPTS, self::DEFAULT_PATH_GROUP);
+        $value = (int) $this->getGlobalValue(self::KEY_PURGE_MAX_ATTEMPTS);
 
         if ($value <= 0) {
             return self::DEFAULT_PURGE_MAX_ATTEMPTS;

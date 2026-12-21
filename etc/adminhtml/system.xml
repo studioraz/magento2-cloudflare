@@ -117,44 +117,42 @@
                 </group>
 
                 <group id="purge" translate="label" type="text" sortOrder="110"
-                       showInDefault="1" showInWebsite="1" showInStore="0">
+                       showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Purge Configuration</label>
-                    <field id="async_purge" translate="label comment" sortOrder="110" type="select"
-                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                        <label>Async Purge Queue</label>
-                        <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                        <comment><![CDATA[Queues Magento cache tag purges and sends them from cron using Cloudflare Pro-safe throttling.]]></comment>
-                        <config_path>srcloudflare/cache/async_purge</config_path>
-                    </field>
-                    <field id="purge_batch_size" translate="label comment" sortOrder="120" type="text"
-                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                    <field id="purge_batch_size" translate="label comment" sortOrder="110" type="text"
+                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                         <label>Purge Batch Size</label>
                         <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment><![CDATA[Maximum Cloudflare purge operations per request. Cloudflare allows 100 for tag, hostname, prefix, and purge-everything requests; larger values are capped to 100.]]></comment>
+                        <comment>Group up to 100 tags per zone and request. Smaller batches use more API calls.</comment>
                         <config_path>srcloudflare/cache/purge_batch_size</config_path>
-                        <depends>
-                            <field id="async_purge">1</field>
-                        </depends>
                     </field>
-                    <field id="purge_max_requests_per_cron" translate="label comment" sortOrder="130" type="text"
-                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                        <label>Max Purge Requests Per Cron Run</label>
+                    <field id="purge_requests_per_second" translate="label comment" sortOrder="120" type="text"
+                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                        <label>Purge Requests Per Second</label>
+                        <validate>validate-number validate-greater-than-zero</validate>
+                        <comment>Refill the shared purge allowance at this rate. Reduce it when other projects share the account.</comment>
+                        <config_path>srcloudflare/cache/purge_requests_per_second</config_path>
+                    </field>
+                    <field id="purge_bucket_size" translate="label comment" sortOrder="130" type="text"
+                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                        <label>Purge Bucket Size</label>
                         <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment><![CDATA[Default 25 matches the Cloudflare Pro purge bucket size. Cron runs every minute.]]></comment>
-                        <config_path>srcloudflare/cache/purge_max_requests_per_cron</config_path>
-                        <depends>
-                            <field id="async_purge">1</field>
-                        </depends>
+                        <comment>Set the maximum number of purge requests available for a short burst across all websites.</comment>
+                        <config_path>srcloudflare/cache/purge_bucket_size</config_path>
                     </field>
-                    <field id="purge_max_attempts" translate="label comment" sortOrder="140" type="text"
-                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                    <field id="api_requests_per_five_minutes" translate="label comment" sortOrder="140" type="text"
+                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                        <label>Max API Requests per 5 Minutes</label>
+                        <validate>validate-digits validate-greater-than-zero</validate>
+                        <comment>Limit all module API calls in any 300 seconds, including retries, credential checks and Worker operations.</comment>
+                        <config_path>srcloudflare/cache/api_requests_per_five_minutes</config_path>
+                    </field>
+                    <field id="purge_max_attempts" translate="label comment" sortOrder="150" type="text"
+                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                         <label>Max Purge Attempts</label>
                         <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment><![CDATA[Queue rows are marked failed after this many unsuccessful API attempts.]]></comment>
+                        <comment>Stop after this many failed API calls per job and log the failure. Waiting for quota does not count.</comment>
                         <config_path>srcloudflare/cache/purge_max_attempts</config_path>
-                        <depends>
-                            <field id="async_purge">1</field>
-                        </depends>
                     </field>
                 </group>
 

@@ -62,21 +62,50 @@
         </arguments>
     </type>
 
-    <!-- CloudflareClient -->
-    <type name="SR\Cloudflare\Model\CloudflareClient">
+    <type name="Magento\MessageQueue\Model\Cron\ConsumersRunner">
         <arguments>
-            <argument name="config" xsi:type="object">SrCloudflareCacheConfig</argument>
-            <argument name="logger" xsi:type="object">SrCloudflareCacheMainLogger</argument>
+            <argument name="consumerConfig" xsi:type="object">SR\Cloudflare\Model\PurgeQueue\CronConsumers</argument>
         </arguments>
     </type>
 
-    <!-- Purge Queue Cron -->
-    <type name="SR\Cloudflare\Cron\ProcessPurgeQueue">
+    <type name="SR\Cloudflare\Model\PurgeQueue\Consumer">
         <arguments>
-            <argument name="config" xsi:type="object">SrCloudflareCacheConfig</argument>
-            <argument name="logger" xsi:type="object">SrCloudflareCacheMainLogger</argument>
+            <argument name="logger" xsi:type="object">SrCloudflareCacheBaseLogger</argument>
         </arguments>
     </type>
+    <type name="SR\Cloudflare\Model\PurgeQueue\Publisher">
+        <arguments>
+            <argument name="logger" xsi:type="object">SrCloudflareCacheBaseLogger</argument>
+        </arguments>
+    </type>
+    <type name="SR\Cloudflare\Model\PurgeQueue\Limiter">
+        <arguments>
+            <argument name="logger" xsi:type="object">SrCloudflareCacheBaseLogger</argument>
+        </arguments>
+    </type>
+
+    <type name="Magento\Backend\Console\Command\CacheCleanCommand">
+        <plugin name="sr_cloudflare_after_local_clean" type="SR\Cloudflare\Plugin\AfterLocalClean"/>
+    </type>
+    <type name="Magento\Backend\Console\Command\CacheFlushCommand">
+        <plugin name="sr_cloudflare_after_local_clean" type="SR\Cloudflare\Plugin\AfterLocalClean"/>
+    </type>
+    <type name="Magento\Backend\Controller\Adminhtml\Cache\FlushAll">
+        <plugin name="sr_cloudflare_after_local_clean" type="SR\Cloudflare\Plugin\AfterLocalClean"/>
+    </type>
+    <type name="Magento\Indexer\Model\Indexer\DeferredCacheCleaner">
+        <plugin name="sr_cloudflare_after_local_clean" type="SR\Cloudflare\Plugin\AfterLocalClean"/>
+    </type>
+    <type name="Magento\CatalogRule\Model\Indexer\AbstractIndexer">
+        <plugin name="sr_cloudflare_after_local_clean" type="SR\Cloudflare\Plugin\AfterLocalClean"/>
+    </type>
+
+    <type name="SR\Cloudflare\Model\PurgeQueue\Delivery" shared="false">
+        <arguments>
+            <argument name="logger" xsi:type="object">SrCloudflareCacheBaseLogger</argument>
+        </arguments>
+    </type>
+    <type name="SR\Cloudflare\Model\PurgeQueue\Window" shared="false"/>
 
     <!-- Observer -->
     <type name="SR\Cloudflare\Observer\PurgeByTags">

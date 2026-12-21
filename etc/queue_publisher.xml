@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/publisher.xsd">
+    <publisher topic="sr.cloudflare.db">
+        <connection name="db" exchange="sr.cloudflare.db"/>
+    </publisher>
+    <publisher topic="sr.cloudflare.amqp">
+        <connection name="amqp" exchange="sr.cloudflare.amqp"/>
+    </publisher>
+</config>

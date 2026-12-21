@@ -14,7 +14,6 @@ use SR\Cloudflare\Config\CacheConfig;
 use SR\Cloudflare\Model\CloudflareApi;
 use SR\Cloudflare\Model\CloudflareClient;
 use SR\Cloudflare\Model\ZoneDirectory;
-use SR\Gateway\Api\LoggerInterface;
 
 class CloudflareClientTest extends TestCase
 {
@@ -59,27 +58,15 @@ class CloudflareClientTest extends TestCase
             ],
         ]);
 
-        $queuedZoneIds = array_intersect([self::FIRST_ZONE, self::SECOND_ZONE], $expectedZoneIds);
-        $expectedRequests = array_merge($expectedZoneIds, $queuedZoneIds);
-        $requestNumber = 0;
-        $api->expects(self::exactly(count($expectedRequests)))->method('request')->willReturnCallback(
-            static function (string $method, string $path, array $body) use ($expectedRequests, &$requestNumber): array {
-                self::assertSame('POST', $method);
-                self::assertSame('/zones/' . $expectedRequests[$requestNumber++] . '/purge_cache', $path);
-                self::assertSame(['tags' => ['cat_p_42']], $body);
-                return [];
-            }
-        );
-        $client = new CloudflareClient(
-            $config,
-            $api,
-            new ZoneDirectory($config, $api, $flags),
-            $this->createMock(LoggerInterface::class)
-        );
-
+        $directory = new ZoneDirectory($config, $api, $flags);
+        $api->expects(self::never())->method('request');
+        self::assertSame($expectedZoneIds, $directory->getLocalPurgeZoneIds());
+        $publisher = $this->createMock(\SR\Cloudflare\Model\PurgeQueue\Publisher::class);
+        $publisher->expects(self::once())->method('enqueueTags')->with(['cat_p_42']);
+        $publisher->expects(self::once())->method('enqueue')->with('tags', ['cat_p_42'], self::FIRST_ZONE);
+        $client = new CloudflareClient($config, $publisher);
         $client->purgeByTags(['cat_p_42']);
         $client->purgeByType('tags', ['cat_p_42'], self::FIRST_ZONE);
-        $client->purgeByType('tags', ['cat_p_42'], self::SECOND_ZONE);
     }
 
     public static function zoneSelections(): array

@@ -8,16 +8,14 @@ use Magento\Framework\App\Cache\Tag\Resolver;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
 use SR\Cloudflare\Config\CacheConfig;
-use SR\Cloudflare\Model\CloudflareClient;
-use SR\Cloudflare\Model\PurgeQueue\QueueRepository;
+use SR\Cloudflare\Model\PurgeQueue\Publisher;
 
 class PurgeByTags implements ObserverInterface
 {
     public function __construct(
-        private readonly CloudflareClient $cloudflareClient,
         private readonly Resolver $tagResolver,
         private readonly CacheConfig $config,
-        private readonly QueueRepository $queueRepository
+        private readonly Publisher $publisher
     ) {
     }
 
@@ -41,16 +39,6 @@ class PurgeByTags implements ObserverInterface
 
         $tags = array_unique($tags);
 
-        if ($this->config->isAsyncPurgeEnabled()) {
-            if ($this->queueRepository->enqueueTags($tags)) {
-                return;
-            }
-        }
-
-        try {
-            $this->cloudflareClient->purgeByTags($tags);
-        } catch (\Exception) {
-            return;
-        }
+        $this->publisher->enqueueTags($tags);
     }
 }

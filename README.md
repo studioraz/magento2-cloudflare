@@ -22,6 +22,7 @@
     - [Applying saved Worker changes](#applying-saved-worker-changes)
     - [Worker Environment Variables](#worker-environment-variables)
 8. [Automatic Cache Purging](#automatic-cache-purging)
+    - [Queue setup and recovery](#queue-setup-and-recovery)
 9. [Image Optimization](#image-optimization)
 10. [Troubleshooting](#troubleshooting)
 11. [Contributing](#contributing)
@@ -44,7 +45,8 @@ Developed and maintained by [Studio Raz](https://studioraz.co.il/) and released 
 - Test API credentials and deploy one Worker to selected zones from Magento Admin.
 - Switch to Cloudflare CDN after a successful deployment and return to a configured Varnish installation after deleting the Worker.
 - See which changes require a manual Worker deployment and check whether the active Worker matches the saved settings.
-- Purge affected pages by tag when store content changes.
+- Clear affected pages in the background so store staff can continue working while Cloudflare processes changes.
+- Share one API allowance across Websites and retry failed purges independently for each zone.
 - Automatic cleanup of 50+ marketing/tracking query parameters (UTM, Facebook, Google Ads, etc.) to improve cache hit rates
 - GraphQL cache support with proper cache key handling
 - Configurable TTL, bypass paths, and debug headers
@@ -76,10 +78,15 @@ Developed and maintained by [Studio Raz](https://studioraz.co.il/) and released 
 |---|---|
 | PHP | `^8.1` |
 | Magento 2 / `magento/framework` | `^103.0` |
+| Magento Message Queue, MySQL MQ and AMQP modules | `^100.4` |
+
+Magento Cron must run the `consumers` group for storefront updates to reach Cloudflare. MySQL works without a RabbitMQ server. See [Queue setup and recovery](#queue-setup-and-recovery).
 
 ---
 
 ## Installation
+
+> **Before upgrading from the previous purge queue**, let all pending jobs finish on the old version. The upgrade removes the old queue table without migrating outstanding jobs.
 
 1. Require the module via Composer:
    ```bash
@@ -125,7 +132,7 @@ The **General** group is available at the Default, Website, and Store View scope
 
 *Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Full Page Cache*
 
-Set credentials, the Worker name, zone selection, and Worker routes in **Default Config**. Debug and Purge Configuration are also available at the Website scope.
+Use **Default Config** for credentials, the Worker name, zone selection, Worker routes and purge settings. Debug also supports Website scope.
 
 | Field | Default | Description |
 |---|---|---|
@@ -144,7 +151,7 @@ After either switch, Magento updates its system configuration hash automatically
 
 While Cloudflare CDN is active, Magento keeps purging deselected zones until route cleanup confirms that their routes no longer invoke the Worker. When the last zone is cleared, **Start Deploy** switches to Varnish after successful route cleanup. **Active deployment** shows the version ID and deployment time whenever the page opens and after a Worker operation.
 
-If **Test Credentials** reports an unavailable Zone ID, verify in Cloudflare that the zone was deleted. After confirmation, use **Forget deleted zone** on that row to remove its saved selection, route records, and purge jobs from Magento. The shared Worker keeps serving the other zones. If the zone still exists, restore the token's access to it.
+If **Test Credentials** reports an unavailable Zone ID, verify in Cloudflare that the zone was deleted. After confirmation, use **Forget deleted zone** on that row to remove its saved selection and route records. The consumer skips pending jobs for the removed zone. The shared Worker keeps serving the other zones. If the zone still exists, restore the token's access to it.
 
 In **Default Config**, the **Magento Cache** group shares its values with **Stores → Configuration → Advanced → System → Full Page Cache**. Changing the public TTL in either place or any setting in **Worker Configuration** requires [manual redeployment](#applying-saved-worker-changes) for the Worker to use the new values.
 
@@ -160,10 +167,13 @@ In **Default Config**, the **Magento Cache** group shares its values with **Stor
 
 | Setting | Default | Description |
 |---|---|---|
-| Async Purge Queue | Yes | Lets Magento send purge requests in the background. |
-| Purge Batch Size | `100` | Limits the number of purge operations per request. |
-| Max Purge Requests Per Cron Run | `25` | Limits requests per scheduled run. |
-| Max Purge Attempts | `10` | Sets how many unsuccessful attempts cause a queued purge to be marked as failed. |
+| Purge Batch Size | `100` | Maximum tags or URLs per message, capped at 100. A queued message stays intact if the setting changes. |
+| Purge Requests Per Second | `4` | How quickly the shared purge allowance refills. |
+| Purge Bucket Size | `20` | Maximum accumulated allowance for a burst of purge requests. |
+| Max API Requests per 5 Minutes | `1080` | Rolling limit for every API call from this module, including Admin and deployment calls. |
+| Max Purge Attempts | `10` | Failed requests allowed per message, including throttling responses, outages and network errors. |
+
+These settings affect all Websites, zones and consumers on this Magento installation. Leave capacity for other applications sharing your Cloudflare account. **Test Credentials** and the preflight check for **Start Deploy** submit a test tag directly to each selected zone. When the allowance runs out, wait for the displayed interval before trying again.
 
 *Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Worker Routes*
 
@@ -247,6 +257,17 @@ The Worker also has internal cache-bypass rules for requests it receives.
 
 The module sends the same Magento cache tags to the selected zones and to deselected zones whose routes still invoke the Worker. Each zone purges matching content and has its own result and retry state in the queue.
 
+### Queue setup and recovery
+
+All storefront purges use Magento Message Queue. Magento publishes after the outer transaction commits or the local cache operation finishes. A busy import can take longer to appear on the storefront. Repeated tags can share one request while pending. A change arriving during a request gets a separate purge.
+
+1. Follow the [installation steps](#installation), then run `bin/magento queue:config:status` to check the queue configuration.
+2. Keep Magento Cron running every minute, including the `consumers` group. Enable `cron_consumers_runner/cron_run`. If it has an allowlist, include `sr.cloudflare.db` and, for RabbitMQ, `sr.cloudflare.amqp`. Use one process per queue. No separate process manager is required.
+3. Magento selects the transport from `queue/default_connection` or the available connection in `app/etc/env.php`. MySQL works on its own. With AMQP the MySQL reader also runs so it can process jobs when RabbitMQ does not confirm publication. Keep the Magento MySQL MQ and AMQP modules installed. An uncertain confirmation can cause an extra purge.
+4. After changing transport or deploying code, run `bin/magento queue:consumers:restart`. Check the next `consumers_runner` run and the reader start messages. Drain RabbitMQ before permanently removing its connection.
+
+An API response of 429 pauses both queues and direct API calls. Waiting for quota costs no attempts. Failed sends retry after 1, 2, 4, 8, 16 and then 30 seconds unless the API provides a retry interval. At the attempt limit the module logs **Failed** and closes that delivery. If both transports fail at publication, the Magento write continues and the module logs a critical error. A process crash between commit and publication can also leave stale content. After correcting the cause, save the item again or refresh the affected cache to create a fresh purge. Until then, a page may stay cached until its TTL expires.
+
 ### What triggers a cache purge
 
 - Saving a product or category
@@ -300,7 +321,9 @@ When enabled, Magento's local image cache generation is skipped entirely. Images
 
 - Use **Test Credentials** to verify the account and zones. Make sure the API token has **Cache Purge** permission on each zone.
 - Confirm that Cloudflare is selected as the caching application in **Stores > Configuration > Advanced > System > Full Page Cache > Caching Application**.
-- Enable **Cloudflare Cache → Full Page Cache → Debug** and inspect `var/log/srcloudflarecache.log` for API errors.
+- Check `bin/magento queue:consumers:list` for registration. Verify running processes and successful `consumers_runner` entries in `cron_schedule`. Check the cron group and allowlist if no reader starts.
+- Inspect `var/log/srcloudflarecache.log` for starts, stops, fallback, pauses, recovered jobs and terminal errors even with Debug disabled. Enable Debug in Default Config for timing summaries and API diagnostics.
+- For MySQL, inspect the matching topic in `queue_message` and its rows in `queue_message_status`. For RabbitMQ check ready and unacknowledged messages. After a reader crash, the next reader recovers incomplete deliveries. A successful response followed by a crash before acknowledgement can result in another purge.
 
 **Pages are always served from origin (no CDN HIT)**
 

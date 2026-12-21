@@ -7,6 +7,7 @@ namespace SR\Cloudflare\Model;
 use Magento\Framework\Serialize\Serializer\Json;
 use Psr\Log\LoggerInterface;
 use SR\Cloudflare\Config\CacheConfig;
+use SR\Cloudflare\Model\PurgeQueue\Limiter;
 use SR\Cloudflare\Exception\CloudflareApiException;
 use SR\Gateway\Model\Http\Adapter\CurlAdapter;
 use SR\Gateway\Model\Http\Adapter\CurlAdapterFactory;
@@ -21,7 +22,8 @@ class CloudflareApi
         private readonly CacheConfig $config,
         private readonly CurlAdapterFactory $clientAdapterFactory,
         private readonly Json $json,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly Limiter $limiter
     ) {
     }
 
@@ -182,6 +184,7 @@ class CloudflareApi
         if ($body !== null) {
             $log['headers']['Content-Type'] = $multipart ? 'multipart/form-data' : 'application/json';
         }
+        $this->limiter->reserve(str_ends_with($path, '/purge_cache'));
         $started = microtime(true);
         try {
             $client->write($method, self::BASE_URL . $path, '1.1', $headers, $requestBody);
@@ -219,11 +222,19 @@ class CloudflareApi
         if ($status < 200 || $status >= 300 || !is_array($response) || ($response['success'] ?? false) !== true) {
             $retryHeader = $httpResponse->getHeaders()->get('Retry-After');
             $retry = $retryHeader ? $retryHeader->getFieldValue() : null;
+            $delay = is_numeric($retry) ? (int) $retry : null;
+            if ($retry && $delay === null && ($deadline = strtotime($retry)) !== false) {
+                $delay = max(1, $deadline - time());
+            }
+            $limited = $status === 429 || in_array(1134, $codes, true);
+            if ($limited) {
+                $this->limiter->pause($delay);
+            }
             throw new CloudflareApiException(
                 __('Cloudflare API request failed (HTTP %1; error codes: %2).', $status, implode(', ', $codes) ?: '—'),
                 $status,
-                $status === 429 || in_array(1134, $codes, true),
-                is_numeric($retry) ? (int) $retry : null
+                $limited,
+                $delay
             );
         }
 

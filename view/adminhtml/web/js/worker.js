@@ -271,7 +271,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
 
             confirm({
                 title: $t('Forget deleted zone'),
-                content: $t('Confirm that zone %1 was deleted in Cloudflare. Magento will remove its saved configuration and purge jobs.')
+                content: $t('Confirm that zone %1 was deleted in Cloudflare. Magento will remove its saved configuration and skip its pending purges.')
                     .replace('%1', $('<span>').text(zoneId).html()),
                 actions: {
                     confirm: function () {

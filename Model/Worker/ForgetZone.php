@@ -13,7 +13,6 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\FlagManager;
 use Magento\Framework\Lock\LockManagerInterface;
 use SR\Cloudflare\Config\CacheConfig;
-use SR\Cloudflare\Model\PurgeQueue\QueueRepository;
 use SR\Cloudflare\Model\ZoneDirectory;
 
 class ForgetZone
@@ -26,7 +25,6 @@ class ForgetZone
         private readonly WriterInterface $configWriter,
         private readonly ReinitableConfigInterface $systemConfig,
         private readonly SettingChecker $settingChecker,
-        private readonly QueueRepository $queue,
         private readonly ResourceConnection $resource,
         private readonly LockManagerInterface $lock
     ) {
@@ -62,16 +60,14 @@ class ForgetZone
             }
             $remaining = array_diff($selection ?? [], [$zoneId]);
             $savedSelection = $selection === null ? 'all' : (implode(',', $remaining) ?: 'none');
-            $this->queue->withWriteLock(
-                fn() => $this->forgetLocally($zoneId, $updateSelection ? $savedSelection : null)
-            );
+            $this->forgetLocally($zoneId, $updateSelection ? $savedSelection : null);
 
             return [
                 'zones' => $availableZones,
                 'unavailableZoneIds' => $this->directory->getUnavailableZoneIds($availableZones),
                 'selection' => $savedSelection,
                 'message' => (string) __(
-                    'Zone %1 and its purge jobs were removed from Magento. Run Test Credentials before deploying.',
+                    'Magento will skip pending purges for removed zone %1. Run Test Credentials before deploying.',
                     $zoneId
                 ),
             ];
@@ -94,7 +90,6 @@ class ForgetZone
             if ($selection !== null) {
                 $this->configWriter->save(CacheConfig::ZONE_SELECTION_PATH, $selection);
             }
-            $this->queue->deleteForZone($zoneId);
             $this->credentials->invalidate();
             $connection->commit();
         } catch (\Throwable $exception) {

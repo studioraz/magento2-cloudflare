@@ -32,6 +32,22 @@ class ZoneDirectory
         return is_array($zones) ? $zones : null;
     }
 
+    /** Resolve routing locally so a Magento save cannot trigger a zone list HTTP request. */
+    public function getLocalPurgeZoneIds(): array
+    {
+        if ($this->config->getAccountId() === '') {
+            return $this->getPurgeZoneIds();
+        }
+        $saved = $this->getSavedZones();
+        $selected = $this->config->getSelectedZoneIds();
+        $zones = $saved === null ? array_fill_keys($selected ?? [], true) : $this->getSelectedZones($saved);
+        $zones += $this->getZonesWithManagedRoutes();
+        if (!$zones && $selected === null && $saved === null) {
+            throw new LocalizedException(__('Test Cloudflare credentials to load the zone list.'));
+        }
+        return array_keys($zones);
+    }
+
     /** @return list<string> */
     public function getPurgeZoneIds(): array
     {

@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/topology.xsd">
+    <exchange name="sr.cloudflare.db" type="topic" connection="db" durable="true">
+        <binding id="sr.cloudflare.db" topic="sr.cloudflare.db" destinationType="queue" destination="sr.cloudflare.db"/>
+    </exchange>
+    <exchange name="sr.cloudflare.amqp" type="topic" connection="amqp" durable="true">
+        <binding id="sr.cloudflare.amqp" topic="sr.cloudflare.amqp" destinationType="queue" destination="sr.cloudflare.amqp"/>
+    </exchange>
+</config>

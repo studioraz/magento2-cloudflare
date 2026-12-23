@@ -1,44 +1,50 @@
 <!-- Managed by agent: keep guidance consistent with this module's source. -->
-<!-- Last updated: 2026-10-06 -->
+<!-- Last updated: 2026-12-23 -->
 
 # AGENTS.md
 
-**Precedence:** the closest `AGENTS.md` wins; inherit the host project's environment and command conventions.
-
-## Module Snapshot
+The closest `AGENTS.md` wins when resolving precedence. Inherit the host project's environment and command conventions.
 
 - Composer package `studioraz/magento2-cloudflare`, Magento module `SR_Cloudflare`, namespace `SR\Cloudflare`.
-- Requires PHP ^8.1, Magento Framework ^103.0, SR Base ^1.5, and SR Gateway ^2.7; see `composer.json` and `etc/module.xml`.
-- PHP integration handles image URL transformations, FPC response headers, and cache invalidation. The Worker is deployed separately to Cloudflare.
+- Requires PHP ^8.1, Magento Framework ^103.0, Magento MQ with MySQL and AMQP support, SR Base ^1.5, and SR Gateway ^2.7; see `composer.json` and `etc/module.xml`.
+- Magento Admin deploys one shared Worker per Cloudflare account, synchronizes selected zone routes, and switches the global FPC application. Image URL transformation is configured separately.
 
 ## Commands
 
-Run from this module's root. The package has no Composer scripts or standalone Magento installation.
+Run the Worker checks from the module root. The package has no Composer scripts or standalone Magento installation. Use the host project's command wrapper for Magento checks. Run the module's `Test/Unit` suite with the host's PHPUnit and Magento autoloader.
 
 | Task | Command |
 |------|---------|
 | Worker syntax | `node --input-type=module --check < CFWorker/FPC-worker.js` |
-
-Magento runtime checks use the host project and its command wrapper; in All4pet, use `ddev n98`.
+| Worker tests | `node --test Test/Unit/CFWorker/FPCWorkerTest.mjs` |
+| Admin Worker controls | `node --check view/adminhtml/web/js/worker.js` |
 
 ## File Map
 
 - `CFWorker/FPC-worker.js`: Cache API lookup/storage, request normalization, Magento vary context, cacheability, and diagnostic headers.
-- `Plugin/AddCacheTagHeader.php` and `etc/frontend/di.xml`: propagate Magento tags on result rendering and HTTP response delivery.
+- `etc/frontend/di.xml` registers `Plugin/AddCacheTagHeader.php` for tag propagation and `Plugin/ClearLogoutVary.php` to expire the vary cookie after PageCache runs on logout.
 - `Config/CacheConfig.php` and `etc/adminhtml/system.xml`: FPC settings, purge configuration, and hostname site tags.
-- `Model/CloudflareClient.php`, `Observer/PurgeByTags.php`, and `Observer/FlushAllCacheObserver.php`: Cloudflare API calls and Magento invalidation events; wiring in `etc/events.xml`.
-- `Cron/ProcessPurgeQueue.php`, `Model/PurgeQueue/QueueRepository.php`, and `etc/db_schema.xml`: asynchronous purge batches, retries, and the `studioraz_cloudflare_purge_queue` table; cron wiring in `etc/crontab.xml`.
+- `Model/Worker/RoutePlanner.php` plans apex and wildcard routes. Include the resolved Admin path in every zone. Use storefront URL settings for customer, checkout and search. Preserve literal custom routes and legacy substring matching.
+- `Model/CloudflareClient.php`, the cache observers and `Plugin/AfterLocalClean.php` publish through `Model/PurgeQueue/Publisher.php` after the outer commit and successful local cleanup.
+- `etc/communication.xml` and `etc/queue_*.xml` declare dedicated DB and AMQP transports. `CronConsumers` decorates only Magento's consumers runner. Keep the MySQL fallback reader independent of broker availability.
+- `Model/PurgeQueue/Delivery.php` owns the session lock, scoped MySQL recovery and per-message acknowledgements. Each reader sends one request at a time. `Window` groups jobs by account, zone and type. Never acknowledge a later change from an in-flight batch.
+- `Model/CloudflareApi.php` reserves capacity via `Limiter` before each HTTP call, including retries. Keep network I/O outside DB transactions and jobs in Magento MQ. `studioraz_cloudflare_purge_state` stores incomplete attempts and the `api` budget shared across zones, transports and Admin, including HTTP 429 pauses.
+- Test Pro defaults (5/s, 25 tokens, 100 tags per request) in `etc/config.xml` and `CacheConfig`, the 200 ms refill and sustained traffic. Keep only the last second of all API attempts in `recent` (200/s). Only purge requests spend tokens.
+- Review `etc/db_schema.xml` and `etc/db_schema_whitelist.json` together. The former queue table is removed during upgrade. Check for outstanding jobs on the previous version before upgrading.
+- Exercise both transports with isolated zones and a local HTTP stub. Check rollback, fallback, lost confirmations, partial failure, quota exhaustion, process death, retry persistence and final error logging with Debug disabled.
 - `Helper/CloudflareUrlFormatHelper.php` and frontend image plugins: Cloudflare image transformation URLs.
 
 ## Cache Integration Rules
-
-- Keep lookup and storage on the same explicit Cache API key. Internal key parameters originate from cookies/headers, and `__fpc` separates incompatible cache formats.
-- Validate origin responses before storing HTML. Vary changes/deletion must not populate the old context's entry; preserve origin cookies on MISS/pass and remove them from stored copies/HIT.
+- Keep lookup and storage on the same explicit Cache API key. `MAGENTO_CACHE_NAMESPACE` separates activations through `__fpc`. Managed deployments require the Magento origin readiness header before storing a response.
+- Validate origin responses before storing HTML. Vary changes/deletion must not populate the old context's entry. Preserve origin cookies on MISS/pass and remove them from stored copies/HIT.
 - Origin fetches use `cache: 'no-store'`; require compatibility date 2024-11-11 or later, or `cache_option_enabled`. Do not combine this option with `cf.cacheTtl`.
-- Cache API storage is local to each data center and does not use Tiered Cache. Worker environment variables are independent of Magento configuration; see `README.md`.
+- Cache API storage is local to each data center. Magento passes Worker bindings on upload, including the global FPC TTL.
+- Change the global cache application through `Model/Worker/CacheEngine.php`. A successful write to `env.php` also updates the Magento `system` configuration hash before reinitializing configuration. Preserve the current engine until deployment and selected routes succeed.
+- Build the Worker payload and comparison hash together in `Model/Worker/DeploymentConfiguration.php`. Store the hash and active versions only after the upload, route synchronization and cache switch succeed. Keep the incomplete marker on partial failures. Never include API tokens or the generated cache namespace in the comparison.
+- `Plugin/Adminhtml/WorkerConfigurationNotice.php` compares effective configuration before and after a default-scope save. Keep saves local and deployment manual. `Model/Worker/ConfigurationStatus.php` compares against the last successful deployment for this account and Worker.
+- Keep redeployment tooltips on the global Worker settings, route exclusions, zone selection and TTL alias. Only add the Worker reminder to Magento's native public TTL field when Cloudflare CDN is selected. Preserve any other tooltip on that field.
+- Test tooltips in the full Admin configuration form with Use system value checked and unchecked. Verify that the help icon and checkbox have separate click targets.
+- Keep sending tag purges to deselected zones while the Worker still serves their routes. Verify a zone was deleted before removing its tracking. Skip stale deliveries when consumed.
 - Stored `Cache-Tag` values must preserve Magento tags and the hostname tag format from `CacheConfig::getSiteTag()` so PHP purge requests match Worker entries.
-- Verify deployed headers, login/logout context separation, and purge behavior in the target environment; local mocks alone do not establish Cloudflare behavior.
-
-## Security
-
-- Cloudflare zone/token settings are credentials: keep them out of commits, logs, and user-facing debug output.
+- Install bypass routes before uploading the Worker. Verify route capacity, ownership, deployed headers, login/logout context separation, cookie expiry at the origin and purge behavior. Local mocks alone do not establish Cloudflare behavior.
+- **Security** — Keep Cloudflare zone and token settings out of commits, logs, and user-facing debug output.

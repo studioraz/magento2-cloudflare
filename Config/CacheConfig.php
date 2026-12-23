@@ -8,13 +8,17 @@ use Magento\Framework\App\Cache\StateInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\PageCache\Model\Cache\Type;
 use Magento\PageCache\Model\Config as PageCacheConfig;
+use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use SR\Cloudflare\Model\Worker\RoutePlanner;
 
 class CacheConfig extends \SR\Gateway\Model\Config\Config
 {
     public const EXT_ALIAS = 'srcloudflare';
     public const DEFAULT_PATH_GROUP = 'cache';
     public const WORKER_PATH_GROUP = 'worker';
+    public const LEGACY_BYPASS_PATHS = 'srcloudflare/worker/bypass_paths';
+    public const ZONE_SELECTION_PATH = 'srcloudflare/cache/zone_selection';
 
     /**
      * Cloudflare caching application type for system/full_page_cache/caching_application
@@ -22,15 +26,14 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
     public const CLOUDFLARE = 3;
 
     private const KEY_ZONE_ID = 'zone_id';
+    private const KEY_ACCOUNT_ID = 'account_id';
     private const KEY_API_TOKEN = 'api_token';
     private const KEY_API_URL = 'api_url';
-    private const KEY_ASYNC_PURGE = 'async_purge';
+    private const KEY_ZONE_SELECTION = 'zone_selection';
     private const KEY_PURGE_BATCH_SIZE = 'purge_batch_size';
-    private const KEY_PURGE_MAX_REQUESTS_PER_CRON = 'purge_max_requests_per_cron';
     private const KEY_PURGE_MAX_ATTEMPTS = 'purge_max_attempts';
 
     public const CLOUDFLARE_MAX_PURGE_OPERATIONS_PER_REQUEST = 100;
-    public const CLOUDFLARE_PRO_PURGE_BUCKET_SIZE = 25;
     public const DEFAULT_PURGE_MAX_ATTEMPTS = 10;
 
     private ?string $siteTag = null;
@@ -60,11 +63,6 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return $this->cacheState->isEnabled(Type::TYPE_IDENTIFIER);
     }
 
-    public function isActive(): bool
-    {
-        return (bool) $this->getValue(self::KEY_CONFIG_ACTIVE, self::DEFAULT_PATH_GROUP);
-    }
-
     public function getZoneId(): ?string
     {
         return $this->getValue(self::KEY_ZONE_ID, self::DEFAULT_PATH_GROUP);
@@ -72,7 +70,45 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
 
     public function getApiToken(): ?string
     {
+        if ($this->getAccountId() !== '') {
+            return $this->getGlobalValue(self::KEY_API_TOKEN);
+        }
+
         return $this->getValue(self::KEY_API_TOKEN, self::DEFAULT_PATH_GROUP);
+    }
+
+    public function getAccountId(): string
+    {
+        return strtolower(trim((string) $this->getGlobalValue(self::KEY_ACCOUNT_ID)));
+    }
+
+    public function getWorkerName(): string
+    {
+        return trim((string) $this->getGlobalValue('name', self::WORKER_PATH_GROUP));
+    }
+
+    /** @return list<string>|null Null selects every accessible zone. */
+    public function getSelectedZoneIds(): ?array
+    {
+        $value = $this->getGlobalValue(self::KEY_ZONE_SELECTION);
+        if ($value === null || $value === 'all') {
+            return null;
+        }
+        if (!preg_match('/^[a-f0-9]{32}(?:,[a-f0-9]{32})*$/D', $value)) {
+            return [];
+        }
+
+        return explode(',', $value);
+    }
+
+    public function isZoneSelectionEmpty(): bool
+    {
+        return $this->getGlobalValue(self::KEY_ZONE_SELECTION) === 'none';
+    }
+
+    private function getGlobalValue(string $field, string $group = self::DEFAULT_PATH_GROUP): ?string
+    {
+        return $this->scopeConfig->getValue(sprintf($this->pathPattern, $group, $field));
     }
 
     public function getApiUrl(): ?string
@@ -88,8 +124,7 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
     public function isConfigured(): bool
     {
         return $this->isCloudflareApplication()
-            && $this->isActive()
-            && !empty($this->getZoneId())
+            && ($this->getAccountId() !== '' || !empty($this->getZoneId()))
             && !empty($this->getApiToken());
     }
 
@@ -98,14 +133,9 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return sprintf((string) $this->getApiUrl(), (string) $this->getZoneId());
     }
 
-    public function isAsyncPurgeEnabled(): bool
-    {
-        return (bool) $this->getValue(self::KEY_ASYNC_PURGE, self::DEFAULT_PATH_GROUP);
-    }
-
     public function getPurgeBatchSize(): int
     {
-        $value = (int) $this->getValue(self::KEY_PURGE_BATCH_SIZE, self::DEFAULT_PATH_GROUP);
+        $value = (int) $this->getGlobalValue(self::KEY_PURGE_BATCH_SIZE);
 
         if ($value <= 0) {
             return self::CLOUDFLARE_MAX_PURGE_OPERATIONS_PER_REQUEST;
@@ -114,20 +144,21 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return min($value, self::CLOUDFLARE_MAX_PURGE_OPERATIONS_PER_REQUEST);
     }
 
-    public function getPurgeMaxRequestsPerCronRun(): int
+    public function getPurgeRequestsPerSecond(): float
     {
-        $value = (int) $this->getValue(self::KEY_PURGE_MAX_REQUESTS_PER_CRON, self::DEFAULT_PATH_GROUP);
+        $rate = (float) $this->getGlobalValue('purge_requests_per_second');
+        return $rate > 0 ? $rate : 5.0;
+    }
 
-        if ($value <= 0) {
-            return self::CLOUDFLARE_PRO_PURGE_BUCKET_SIZE;
-        }
-
-        return $value;
+    public function getPurgeBucketSize(): int
+    {
+        $size = (int) $this->getGlobalValue('purge_bucket_size');
+        return $size > 0 ? $size : 25;
     }
 
     public function getPurgeMaxAttempts(): int
     {
-        $value = (int) $this->getValue(self::KEY_PURGE_MAX_ATTEMPTS, self::DEFAULT_PATH_GROUP);
+        $value = (int) $this->getGlobalValue(self::KEY_PURGE_MAX_ATTEMPTS);
 
         if ($value <= 0) {
             return self::DEFAULT_PURGE_MAX_ATTEMPTS;
@@ -140,17 +171,11 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
 
     public function getWorkerDebug(): bool
     {
-        return (bool) $this->getValue(self::KEY_CONFIG_DEBUG, self::WORKER_PATH_GROUP);
+        return (bool) $this->getGlobalValue(self::KEY_CONFIG_DEBUG, self::WORKER_PATH_GROUP);
     }
 
     public function getWorkerTtl(): int
     {
-        $override = $this->getValue('default_ttl', self::WORKER_PATH_GROUP);
-
-        if ($override !== null && $override !== '') {
-            return (int) $override;
-        }
-
         $globalTtl = $this->scopeConfig->getValue(PageCacheConfig::XML_PAGECACHE_TTL);
 
         if ($globalTtl === null || $globalTtl === '') {
@@ -162,7 +187,7 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
 
     public function getWorkerHfpTtl(): int
     {
-        $value = $this->getValue('hfp_ttl', self::WORKER_PATH_GROUP);
+        $value = $this->getGlobalValue('hfp_ttl', self::WORKER_PATH_GROUP);
 
         if ($value !== null && $value !== '') {
             return (int) $value;
@@ -171,14 +196,53 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return 120;
     }
 
-    public function getWorkerAdminPath(): string
+    /**
+     * Use the storefront's URL settings even when deployment runs under a separate Admin hostname.
+     *
+     * @return list<string>
+     */
+    public function getStorefrontPrefixes(?string $domain = null): array
     {
-        return (string) ($this->getValue('admin_path', self::WORKER_PATH_GROUP) ?: 'admin');
+        $prefixes = [];
+        foreach ($this->storeManager->getStores() as $store) {
+            foreach ([false, true] as $secure) {
+                $url = $store->getBaseUrl('web', $secure);
+                $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+                if ($domain !== null && !RoutePlanner::matchesZone($host, $domain)) {
+                    continue;
+                }
+                $prefix = rtrim((string) parse_url($url, PHP_URL_PATH), '/');
+                if (!$store->getConfig(Store::XML_PATH_USE_REWRITES) && !str_ends_with($prefix, '/index.php')) {
+                    $prefix .= '/index.php';
+                }
+                if ($store->isUseStoreInUrl()) {
+                    $prefix .= '/' . $store->getCode();
+                }
+                $prefixes[$prefix] = true;
+            }
+        }
+
+        if (!$prefixes) {
+            return [$this->scopeConfig->isSetFlag(Store::XML_PATH_USE_REWRITES) ? '' : '/index.php'];
+        }
+        return array_keys($prefixes);
     }
 
-    public function getWorkerBypassPaths(): string
+    /** @return list<string> */
+    public function getLegacyBypassPaths(): array
     {
-        return (string) ($this->getValue('bypass_paths', self::WORKER_PATH_GROUP) ?: '');
+        return RoutePlanner::splitPaths((string) $this->scopeConfig->getValue(self::LEGACY_BYPASS_PATHS));
+    }
+
+    public function getWorkerRouteBypassPaths(): string
+    {
+        $paths = RoutePlanner::splitPaths((string) $this->getGlobalValue('bypass_paths', 'worker_routes'));
+        foreach ($this->getLegacyBypassPaths() as $path) {
+            if (RoutePlanner::isValidBypassPath($path)) {
+                $paths[] = RoutePlanner::legacyPattern($path);
+            }
+        }
+        return implode(',', array_unique($paths));
     }
 
     /**

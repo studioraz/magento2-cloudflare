@@ -1,0 +1,16 @@
+<?php
+/** @var \SR\Cloudflare\Block\Adminhtml\System\Config\DefaultWorkerRoutes $block */
+/** @var \Magento\Framework\Escaper $escaper */
+$adminPatterns = $block->getAdminPatterns();
+?>
+<ul class="sr-cloudflare-worker-routes__built-in">
+    <?php foreach ($block->getDefaultPatterns() as $pattern): ?>
+        <li><code><?= $escaper->escapeHtml($pattern) ?></code></li>
+    <?php endforeach; ?>
+    <?php foreach ($adminPatterns as $pattern): ?>
+        <li><code><?= $escaper->escapeHtml($pattern) ?></code></li>
+    <?php endforeach; ?>
+    <?php if (!$adminPatterns): ?>
+        <li><?= $escaper->escapeHtml(__('Magento Admin bypass path is unavailable.')) ?></li>
+    <?php endif; ?>
+</ul>

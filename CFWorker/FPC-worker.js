@@ -41,9 +41,6 @@ const FILTER_GET = [
     'add', 'click', 'gtm_debug',
 ];
 
-// Bypass path segments (mirrors VCL vcl_recv pass rules)
-const STATIC_BYPASS = ['/customer', '/checkout', '/catalogsearch'];
-
 // Keep new entries separate from HTML cached by the previous fetch() strategy.
 const CACHE_KEY_VERSION = '2';
 const CACHE_KEY_PARAMS = ['__fpc', '__vary', '__ssl', '__gql_cache_id', '__gql_auth', '__gql_store', '__gql_currency'];
@@ -68,7 +65,7 @@ export default {
         }
 
         // --- vcl_hash ---
-        const cacheKey = vclHash(recv.request);
+        const cacheKey = vclHash(recv.request, config.cacheNamespace);
 
         // --- vcl_hit ---
         const cached = await caches.default.match(cacheKey);
@@ -90,6 +87,12 @@ export default {
         // --- vcl_backend_response ---
         // Never let fetch() store HTML before cacheability/vary checks have run.
         const response = await fetchOrigin(recv.request);
+        // Managed deployments can receive traffic before Magento switches its FPC engine.
+        if (config.cacheNamespace && response.headers.get('X-SR-Cloudflare-FPC') !== '1') {
+            return vclDeliver(response, 'UNCACHEABLE', config, request, {
+                reason: 'magento-fpc-inactive', ttl: null, cacheKey: null, cfStatus: null, startTime,
+            });
+        }
         const backend = vclBackendResponse(recv.request, response, config);
 
         if (backend.cacheable) {
@@ -132,8 +135,8 @@ function buildConfig(env) {
         debug:       env.DEBUG === 'true',
         defaultTtl:  parseInt(env.DEFAULT_TTL || '86400', 10),
         hfpTtl:      parseInt(env.HFP_TTL || '120', 10),
-        adminPath:   env.ADMIN_PATH || 'admin',
         bypassPaths: (env.BYPASS_PATHS || '').split(',').map(s => s.trim()).filter(Boolean),
+        cacheNamespace: env.MAGENTO_CACHE_NAMESPACE || '',
     };
 }
 
@@ -173,13 +176,8 @@ function vclRecv(request, config) {
 function shouldBypassPath(pathname, config) {
     const lower = pathname.toLowerCase();
 
-    // Static bypass segments: /customer, /checkout, /catalogsearch
-    for (const seg of STATIC_BYPASS) {
-        if (lower.includes(seg)) return true;
-    }
-
-    // Admin path
-    if (lower.includes('/' + config.adminPath)) return true;
+    // Store codes, mixed case and bare paths with query strings can miss the edge routes.
+    if (/\/(?:customer|checkout|catalogsearch|rest)(?:\/|$)/.test(lower)) return true;
 
     // Static files — CF CDN handles natively (VCL line 91-93)
     if (/^\/(pub\/)?(media|static)\//.test(lower)) return true;
@@ -187,7 +185,7 @@ function shouldBypassPath(pathname, config) {
     // Health check (VCL line 70-73)
     if (/^\/(pub\/)?health_check\.php$/.test(lower)) return true;
 
-    // Extra configurable bypass paths
+    // Older stores may still have substring exclusions that cannot be expressed as routes.
     for (const seg of config.bypassPaths) {
         if (seg && lower.includes(seg)) return true;
     }
@@ -200,10 +198,10 @@ function shouldBypassPath(pathname, config) {
 // Mirrors varnish7.vcl lines 109-142
 // ─────────────────────────────────────────────────────────────────────────────
 
-function vclHash(request) {
+function vclHash(request, cacheNamespace) {
     const url = new URL(request.url);
     const isGraphQL = url.pathname.includes('/graphql');
-    url.searchParams.set('__fpc', CACHE_KEY_VERSION);
+    url.searchParams.set('__fpc', cacheNamespace ? CACHE_KEY_VERSION + '-' + cacheNamespace : CACHE_KEY_VERSION);
 
     // X-Magento-Vary cookie → hash_data (VCL line 110-112)
     if (!isGraphQL || !request.headers.get('X-Magento-Cache-Id')) {
@@ -405,6 +403,7 @@ function vclDeliver(response, cacheStatus, config, originalRequest, debugMeta = 
         resp.headers.delete('Age');
     }
     resp.headers.delete('X-Magento-Debug');
+    resp.headers.delete('X-SR-Cloudflare-FPC');
     if (!isDebug) {
         resp.headers.delete('X-Magento-Tags');
         resp.headers.delete('Cache-Tag');

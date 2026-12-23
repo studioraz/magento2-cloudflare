@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SR\Cloudflare\Test\Unit\Config;
+
+use Magento\Framework\App\Cache\StateInterface;
+use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\PageCache\Model\Config as PageCacheConfig;
+use Magento\Store\Model\StoreManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use SR\Cloudflare\Config\CacheConfig;
+
+class CacheConfigTest extends TestCase
+{
+    public function testPurgeDefaultsMatchTheGlobalConfigurationAndFallbacks(): void
+    {
+        $xml = simplexml_load_file(dirname(__DIR__, 3) . '/etc/config.xml');
+        $defaults = $xml->default->srcloudflare->cache;
+        self::assertSame('5', (string) $defaults->purge_requests_per_second);
+        self::assertSame('25', (string) $defaults->purge_bucket_size);
+        self::assertSame('100', (string) $defaults->purge_batch_size);
+        self::assertSame('10', (string) $defaults->purge_max_attempts);
+
+        $config = $this->purgeConfig([]);
+        self::assertSame(5.0, $config->getPurgeRequestsPerSecond());
+        self::assertSame(25, $config->getPurgeBucketSize());
+        self::assertSame(100, $config->getPurgeBatchSize());
+        self::assertSame(10, $config->getPurgeMaxAttempts());
+    }
+
+    public function testSavedLimitsOverrideDefaultsAndBatchesStayWithinTheProviderLimit(): void
+    {
+        $config = $this->purgeConfig([
+            'srcloudflare/cache/purge_requests_per_second' => '4',
+            'srcloudflare/cache/purge_bucket_size' => '20',
+            'srcloudflare/cache/purge_batch_size' => '101',
+            'srcloudflare/cache/purge_max_attempts' => '7',
+        ]);
+        self::assertSame(4.0, $config->getPurgeRequestsPerSecond());
+        self::assertSame(20, $config->getPurgeBucketSize());
+        self::assertSame(100, $config->getPurgeBatchSize());
+        self::assertSame(7, $config->getPurgeMaxAttempts());
+    }
+
+    private function purgeConfig(array $values): CacheConfig
+    {
+        $scope = $this->createStub(ScopeConfigInterface::class);
+        $scope->method('getValue')->willReturnCallback(
+            static function ($path, $scopeType = ScopeConfigInterface::SCOPE_TYPE_DEFAULT) use ($values) {
+                self::assertSame(ScopeConfigInterface::SCOPE_TYPE_DEFAULT, $scopeType);
+                return $values[$path] ?? null;
+            }
+        );
+        return new CacheConfig(
+            $scope,
+            $this->createStub(StoreManagerInterface::class),
+            $this->createStub(StateInterface::class)
+        );
+    }
+
+    #[DataProvider('fpcTtlValues')]
+    public function testWorkerTtlReadsOnlyGlobalFpcConfiguration(?string $ttl, int $expected): void
+    {
+        $scopeConfig = $this->createMock(ScopeConfigInterface::class);
+        $scopeConfig->expects(self::once())->method('getValue')
+            ->with(PageCacheConfig::XML_PAGECACHE_TTL, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, null)
+            ->willReturn($ttl);
+        $config = new CacheConfig(
+            $scopeConfig,
+            $this->createMock(StoreManagerInterface::class),
+            $this->createMock(StateInterface::class)
+        );
+
+        self::assertSame($expected, $config->getWorkerTtl());
+    }
+
+    public static function fpcTtlValues(): array
+    {
+        return [
+            'configured TTL' => ['86411', 86411],
+            'zero TTL' => ['0', 0],
+            'empty TTL' => ['', 86400],
+            'missing TTL' => [null, 86400],
+        ];
+    }
+}

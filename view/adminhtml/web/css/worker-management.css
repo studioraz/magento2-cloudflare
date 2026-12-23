@@ -1,0 +1,141 @@
+.sr-cloudflare-worker {
+    display: grid;
+    font-size: 1.4rem;
+    gap: 1.6rem;
+    grid-template-columns: minmax(0, 1fr);
+    margin-block-end: 0.6rem;
+}
+
+.sr-cloudflare-worker__actions,
+.sr-cloudflare-worker__versions > div {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+}
+
+.sr-cloudflare-worker__actions [data-action="delete"] {
+    background-color: #b4232d;
+    border-color: #b4232d;
+    color: #fff;
+}
+
+.sr-cloudflare-worker__actions [data-action="delete"]:enabled:is(:hover, :active, :focus-visible) {
+    background-color: #921c25;
+    border-color: #921c25;
+}
+
+.sr-cloudflare-worker__feedback:empty,
+.sr-cloudflare-worker [data-role="deployment-message"]:empty {
+    display: none;
+}
+
+.sr-cloudflare-worker__feedback > div + div {
+    margin-block-start: 0.4rem;
+}
+
+.sr-cloudflare-worker .sr-cloudflare-worker__zones th,
+.sr-cloudflare-worker .sr-cloudflare-worker__zones td {
+    overflow-wrap: anywhere;
+    padding: 0.9rem 1.2rem;
+    vertical-align: middle;
+}
+
+.sr-cloudflare-worker__zones th:first-child {
+    white-space: nowrap;
+    width: 1%;
+}
+
+.accordion .config .value.with-tooltip .sr-cloudflare-worker__zones .tooltip {
+    float: none;
+    margin: 0 0 0 0.6rem;
+    vertical-align: middle;
+}
+
+.sr-cloudflare-worker__zones .tooltip-content {
+    font-weight: normal;
+    white-space: normal;
+}
+
+.sr-cloudflare-worker__select-all {
+    align-items: center;
+    display: inline-flex;
+    gap: 0.6rem;
+    white-space: nowrap;
+}
+
+.sr-cloudflare-worker__zones input[type="checkbox"] {
+    margin: 0;
+}
+
+.sr-cloudflare-worker__deployment {
+    border-block-start: 1px solid #ddd;
+    padding-block-start: 1.2rem;
+}
+
+.sr-cloudflare-worker [data-role="deployment-message"]:not(:empty) {
+    margin-block-start: 0.6rem;
+}
+
+.sr-cloudflare-worker__configuration:not([hidden]),
+.sr-cloudflare-worker__deployment-details:not([hidden]) {
+    align-items: center;
+    display: grid;
+    gap: 0.8rem 1.6rem;
+    grid-template-columns: max-content minmax(0, 1fr);
+    margin: 0.8rem 0 0;
+}
+
+.sr-cloudflare-worker__configuration [data-role="configuration-hint"] {
+    grid-column: 1 / -1;
+}
+
+.sr-cloudflare-worker__configuration [data-role="configuration-hint"]:empty {
+    display: none;
+}
+
+.sr-cloudflare-worker__configuration[data-state="current"] strong {
+    color: #196b30;
+}
+
+.sr-cloudflare-worker__configuration[data-state="required"] strong,
+.sr-cloudflare-worker__configuration[data-state="unverified"] strong {
+    color: #945400;
+}
+
+.sr-cloudflare-worker__configuration[data-state="incomplete"] strong {
+    color: #b4232d;
+}
+
+.sr-cloudflare-worker__deployment-value {
+    overflow-wrap: anywhere;
+}
+
+.sr-cloudflare-worker__versions > div + div {
+    margin-block-start: 0.6rem;
+}
+
+.sr-cloudflare-worker__versions button {
+    font-size: 1.2rem;
+    padding: 0.5rem 0.8rem;
+}
+
+/* Restore Magento's 40px tooltip gutter. The inline form leaves only 20px for a 28px offset. */
+#row_srcloudflare_cache_magento_cache_ttl > .value.with-tooltip,
+#srcloudflare_cache_worker .value.with-tooltip,
+#row_srcloudflare_worker_routes_bypass_paths > .value.with-tooltip,
+#row_system_full_page_cache_ttl > .value.with-tooltip {
+    padding-right: 40px;
+}
+
+/* Keep the native help icon beside the routes grid when rows are added. */
+#row_srcloudflare_worker_routes_bypass_paths > .value.with-tooltip > .design_theme_ua_regexp {
+    display: inline-block;
+    vertical-align: top;
+    width: 100%;
+}
+
+.sr-cloudflare-worker-routes__built-in {
+    margin-block: 0 0.8rem;
+    padding-inline-start: 2rem;
+}

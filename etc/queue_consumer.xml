@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/consumer.xsd">
+    <consumer name="sr.cloudflare.db" queue="sr.cloudflare.db" connection="db"
+              consumerInstance="SR\Cloudflare\Model\PurgeQueue\Consumer"
+              onlySpawnWhenMessageAvailable="0"/>
+    <consumer name="sr.cloudflare.amqp" queue="sr.cloudflare.amqp" connection="amqp"
+              consumerInstance="SR\Cloudflare\Model\PurgeQueue\Consumer"
+              onlySpawnWhenMessageAvailable="0"/>
+</config>

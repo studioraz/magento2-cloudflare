@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   call-release-please:
-    uses: studioraz/ci-templates/.github/workflows/release-please.yml@master
+    uses: studioraz/ci-workflows-public/.github/workflows/release-please.yml@master
     secrets:
       # Optional PAT / GitHub App token; without it CI does not run on the release PR.
       token: ${{ secrets.RELEASE_TOKEN }}

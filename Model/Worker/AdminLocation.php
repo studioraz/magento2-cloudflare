@@ -7,6 +7,7 @@ namespace SR\Cloudflare\Model\Worker;
 use Magento\Backend\Model\UrlInterface as BackendUrl;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Exception\LocalizedException;
+use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
 
 class AdminLocation
@@ -36,6 +37,12 @@ class AdminLocation
             throw new LocalizedException(__('Magento could not determine a valid Admin path.'));
         }
 
+        // CLI requests can lack SCRIPT_FILENAME even when Magento requires the front controller.
+        if (!$this->scopeConfig->isSetFlag(Store::XML_PATH_USE_REWRITES)
+            && !str_contains($adminPath, '/index.php/')
+        ) {
+            $adminPath = rtrim(dirname($adminPath), '/') . '/index.php/' . basename($adminPath);
+        }
         $host = strtolower($host);
         return [$host, $adminPath, $this->isDedicatedAdminHost($host)];
     }

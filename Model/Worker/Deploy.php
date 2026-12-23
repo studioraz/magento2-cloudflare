@@ -84,7 +84,6 @@ class Deploy
                 throw new LocalizedException(__('Run Test Credentials for the saved account, token and zones before deploying.'));
             }
             $this->api->verifyToken();
-            $this->credentials->checkPurge($zones);
         }
 
         $worker = $this->config->getWorkerName();
@@ -97,11 +96,13 @@ class Deploy
 
         $deployment = $zones === [] ? null : $this->configuration->build($zones);
         $plans = $deployment['plans'] ?? [];
-        $adminRoutes = $deployment['adminRoutes'] ?? [];
         $existing = [];
         foreach ($zones as $id => $domain) {
             $existing[$id] = $this->routes->getExisting($id);
             $this->checkConflicts($domain, $plans[$id], $existing[$id], $state['routes'][$id] ?? []);
+        }
+        if ($zones !== []) {
+            $this->credentials->checkPurge($zones);
         }
 
         // A route removal can fail before the upload. Keep the last successful hash until all steps finish.
@@ -131,21 +132,20 @@ class Deploy
         }
 
         $originalRoutes = $state['routes'];
-        // Keep Admin traffic off the Worker when switching to a version that relies on routes.
-        foreach (array_filter($adminRoutes) as $id => $pattern) {
+        // Install every exclusion before the new script can receive traffic in any zone.
+        foreach ($plans as $id => $plan) {
             try {
-                $existing[$id][$pattern] = $this->ensureRoute(
-                    $id,
-                    $pattern,
-                    null,
-                    $existing[$id][$pattern] ?? null,
-                    $state,
-                    $key
-                );
+                foreach ($plan as $pattern => $script) {
+                    if ($script === null) {
+                        $existing[$id][$pattern] = $this->ensureRoute(
+                            $id, $pattern, null, $existing[$id][$pattern] ?? null, $state, $key
+                        );
+                    }
+                }
             } catch (CloudflareApiException $exception) {
                 return $result + [
                     'error' => (string) __(
-                        'Could not configure the Magento Admin bypass in %1. %2',
+                        'Could not configure a bypass route in %1. %2',
                         $zones[$id],
                         $exception->getMessage()
                     ),
@@ -321,6 +321,16 @@ class Deploy
 
     private function checkConflicts(string $domain, array $plan, array $existing, array $owned): void
     {
+        // Old routes remain active until their replacements are ready, including manual routes.
+        $required = count($existing + $plan);
+        if ($required > RoutePlanner::MAX_ROUTES_PER_ZONE) {
+            throw new LocalizedException(__(
+                'Deployment needs %1 routes in %2. Cloudflare allows %3. Free route capacity before deploying.',
+                $required,
+                $domain,
+                RoutePlanner::MAX_ROUTES_PER_ZONE
+            ));
+        }
         foreach ($plan as $pattern => $script) {
             $route = $existing[$pattern] ?? null;
             if ($route === null || ($route['script'] ?? null) === $script || $this->routes->isOwned($route, $owned)) {
@@ -333,7 +343,9 @@ class Deploy
     private function applyRoutes(string $zone, array $plan, array $existing, array &$state, string $key): void
     {
         foreach ($plan as $pattern => $script) {
-            $this->ensureRoute($zone, $pattern, $script, $existing[$pattern] ?? null, $state, $key);
+            if ($script !== null) {
+                $this->ensureRoute($zone, $pattern, $script, $existing[$pattern] ?? null, $state, $key);
+            }
         }
         $this->routes->removeObsolete($zone, $plan, $existing, $state, $key);
     }

@@ -22,9 +22,9 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 ## File Map
 
 - `CFWorker/FPC-worker.js`: Cache API lookup/storage, request normalization, Magento vary context, cacheability, and diagnostic headers.
-- `Plugin/AddCacheTagHeader.php` and `etc/frontend/di.xml`: propagate Magento tags on result rendering and HTTP response delivery.
+- `etc/frontend/di.xml` registers `Plugin/AddCacheTagHeader.php` for tag propagation and `Plugin/ClearLogoutVary.php` to expire the vary cookie after PageCache runs on logout.
 - `Config/CacheConfig.php` and `etc/adminhtml/system.xml`: FPC settings, purge configuration, and hostname site tags.
-- `Controller/Adminhtml/Worker` and `Model/Worker`: verify the saved token and zone selection, deploy the Worker, reconcile routes, and remove a confirmed deleted zone from Magento.
+- `Model/Worker/RoutePlanner.php` plans apex and wildcard routes. Include the resolved Admin path in every zone. Use storefront URL settings for customer, checkout and search. Preserve literal custom routes and legacy substring matching.
 - `Model/CloudflareClient.php`, the cache observers and `Plugin/AfterLocalClean.php` publish through `Model/PurgeQueue/Publisher.php` after the outer commit and successful local cleanup.
 - `etc/communication.xml` and `etc/queue_*.xml` declare dedicated DB and AMQP transports. `CronConsumers` decorates only Magento's consumers runner. Keep the MySQL fallback reader independent of broker availability.
 - `Model/PurgeQueue/Delivery.php` owns the session lock, scoped MySQL recovery and per-message acknowledgements. Each reader sends one request at a time. `Window` groups jobs by account, zone and type. Never acknowledge a later change from an in-flight batch.
@@ -46,5 +46,5 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 - Test tooltips in the full Admin configuration form with Use system value checked and unchecked. Verify that the help icon and checkbox have separate click targets.
 - Keep sending tag purges to deselected zones while the Worker still serves their routes. Verify a zone was deleted before removing its tracking. Skip stale deliveries when consumed.
 - Stored `Cache-Tag` values must preserve Magento tags and the hostname tag format from `CacheConfig::getSiteTag()` so PHP purge requests match Worker entries.
-- Verify deployed headers, login/logout context separation, and purge behavior in the target environment. Local mocks alone do not establish Cloudflare behavior.
+- Install bypass routes before uploading the Worker. Verify route capacity, ownership, deployed headers, login/logout context separation, cookie expiry at the origin and purge behavior. Local mocks alone do not establish Cloudflare behavior.
 - **Security** — Keep Cloudflare zone and token settings out of commits, logs, and user-facing debug output.

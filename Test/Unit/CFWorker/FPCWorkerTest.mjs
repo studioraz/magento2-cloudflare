@@ -50,6 +50,12 @@ const dynamicRequests = [
     { path: '/customer/section/load/?sections=loggedAsCustomer' },
     { path: '/customer/account/index/', method: 'HEAD' },
     { path: '/checkout/cart/' },
+    { path: '/en/checkout/cart/' },
+    { path: '/index.php/rest/V1/example' },
+    { path: '/index.php/customer/account/login/' },
+    { path: '/index.php/catalogsearch/result/?q=shirt' },
+    { path: '/Customer?query=test' },
+    { path: '/graphql', method: 'POST' },
     { path: '/catalogsearch/result/?q=food' },
     { path: '/health_check.php' },
     { path: '/pub/health_check.php' },
@@ -193,7 +199,8 @@ test('hit-for-pass fetch bypasses cache and preserves origin session cookies', a
     assert.equal(response.headers.get('X-FPC-HFP'), null);
 });
 
-for (const path of ['/', '/category/', '/product.html']) {
+for (const path of ['/', '/category/', '/product.html', '/customer-service', '/checkout-guide', '/catalogsearch-tips',
+    '/graphql']) {
     test(`${path} caches by activation and vary cookie after Magento enables Cloudflare FPC`, async (t) => {
         const stored = new Map();
         const fetchMock = t.mock.method(globalThis, 'fetch', async (incoming, options) => {

@@ -60,14 +60,28 @@ class DeployTest extends TestCase
                     $bindings = array_column($metadata['bindings'], 'text', 'name');
                     self::assertSame('/runtime-only', $bindings['BYPASS_PATHS']);
                     self::assertArrayNotHasKey('ADMIN_PATH', $bindings);
-                    $adminRoute = $routes['/zones/zone-a/workers/routes']['example.com/shop/control-panel*'] ?? null;
-                    self::assertNotNull($adminRoute, 'The Magento Admin route must exist before Worker upload.');
-                    self::assertArrayNotHasKey('script', $adminRoute);
+                    foreach ($expectedZones as $id => $domain) {
+                        foreach ([$domain, '*.' . $domain] as $host) {
+                            foreach (['/shop/control-panel*', '/customer/*', '/checkout/*', '/catalogsearch/*'] as $path) {
+                                $route = $routes['/zones/' . $id . '/workers/routes'][$host . $path] ?? null;
+                                self::assertNotNull($route, 'Bypass routes must exist before Worker upload.');
+                                self::assertArrayNotHasKey('script', $route);
+                            }
+                        }
+                    }
                     $uploads++;
                     return [];
                 }
                 if ($path === $workerPath . '/subdomain') {
                     self::assertSame(['enabled' => false, 'previews_enabled' => false], $body);
+                    return [];
+                }
+                if ($method === 'DELETE') {
+                    $zonePath = dirname($path);
+                    $pattern = array_search(basename($path), array_column($routes[$zonePath], 'id', 'pattern'), true);
+                    self::assertIsString($pattern);
+                    self::assertMatchesRegularExpression('#/route-only(?:/\*)?$#', $pattern);
+                    unset($routes[$zonePath][$pattern]);
                     return [];
                 }
                 self::assertContains($path, array_map(
@@ -90,8 +104,9 @@ class DeployTest extends TestCase
         $config->method('getAccountId')->willReturn('test');
         $config->method('getWorkerName')->willReturn('magento-fpc');
         $config->method('getSelectedZoneIds')->willReturn($selection);
-        $config->method('getWorkerBypassPaths')->willReturn('/runtime-only');
-        $config->method('getWorkerRouteBypassPaths')->willReturn('/route-only');
+        $config->method('getLegacyBypassPaths')->willReturn(['/runtime-only']);
+        $config->method('getWorkerRouteBypassPaths')->willReturn('/route-only', '/route-only', '');
+        $config->method('getStorefrontPrefixes')->willReturn(['']);
         $state = [];
         $deploy = $this->createDeployment($api, $config, $state);
         if ($expectedZones === []) {
@@ -126,6 +141,18 @@ class DeployTest extends TestCase
                 self::assertArrayNotHasKey($host . '/runtime-only/*', $zoneRoutes);
             }
         }
+
+        $deploy->execute();
+        self::assertNotSame($hash, $state['configuration_hash']);
+        foreach ($expectedZones as $id => $domain) {
+            $zoneRoutes = $routes['/zones/' . $id . '/workers/routes'];
+            foreach ([$domain, '*.' . $domain] as $host) {
+                self::assertArrayNotHasKey($host . '/route-only', $zoneRoutes);
+                self::assertArrayNotHasKey($host . '/route-only/*', $zoneRoutes);
+                self::assertArrayHasKey($host . '/customer/*', $zoneRoutes);
+                self::assertSame('magento-fpc', $zoneRoutes[$host . '/*']['script']);
+            }
+        }
     }
 
     public static function zoneSelections(): array
@@ -136,6 +163,36 @@ class DeployTest extends TestCase
             'none' => [[], []],
             'missing' => [['zone-c'], []],
         ];
+    }
+
+    public function testStopsBeforeWritingIfAZoneWouldExceedItsRouteLimit(): void
+    {
+        $api = $this->createMock(CloudflareApi::class);
+        $api->method('workerPath')->willReturn('/accounts/test/workers/scripts/magento-fpc');
+        $api->method('getZones')->willReturn(['zone-a' => 'example.com', 'zone-b' => 'example.org']);
+        $api->expects(self::exactly(2))->method('request')->willReturnCallback(
+            static function (string $method, string $path): array {
+                self::assertSame('GET', $method);
+                if ($path === '/zones/zone-a/workers/routes') {
+                    return ['result' => []];
+                }
+                return ['result' => array_map(
+                    static fn(int $i): array => ['id' => (string) $i, 'pattern' => 'example.org/other/' . $i],
+                    range(1, RoutePlanner::MAX_ROUTES_PER_ZONE)
+                )];
+            }
+        );
+        $config = $this->createStub(CacheConfig::class);
+        $config->method('getAccountId')->willReturn('test');
+        $config->method('getWorkerName')->willReturn('magento-fpc');
+        $credentials = $this->createMock(Credentials::class);
+        $credentials->method('canDeploy')->willReturn(true);
+        $credentials->expects(self::never())->method('checkPurge');
+        $state = ['worker' => 'magento-fpc', 'routes' => []];
+
+        $this->expectException(LocalizedException::class);
+        $this->expectExceptionMessage('example.org. Cloudflare allows 1000');
+        $this->createDeployment($api, $config, $state, $credentials)->execute();
     }
 
     public function testStopsUploadWhenMagentoAdminBypassCannotBeConfigured(): void
@@ -170,7 +227,7 @@ class DeployTest extends TestCase
             ['GET', $routesPath, null],
             ['POST', $routesPath, ['pattern' => 'example.com/shop/control-panel*']],
         ], $requests);
-        self::assertStringContainsString('Could not configure the Magento Admin bypass in example.com.', $result['error']);
+        self::assertStringContainsString('Could not configure a bypass route in example.com.', $result['error']);
         self::assertSame([], $state['routes']);
         self::assertTrue($state['deployment_incomplete']);
         self::assertArrayNotHasKey('configuration_hash', $state);
@@ -244,7 +301,7 @@ class DeployTest extends TestCase
                     self::assertArrayNotHasKey('bypass-route', $routes);
                     $metadata = json_decode($body['metadata']->data, true, 512, JSON_THROW_ON_ERROR);
                     $bindings = array_column($metadata['bindings'], 'text', 'name');
-                    self::assertSame('', $bindings['BYPASS_PATHS'] ?? null);
+                    self::assertArrayNotHasKey('BYPASS_PATHS', $bindings);
                     $uploads++;
                     return [];
                 }
@@ -447,6 +504,8 @@ class DeployTest extends TestCase
     ): Deploy {
         $url = $this->createMock(UrlInterface::class);
         $url->method('getUrl')->willReturn('https://example.com/shop/control-panel/srcloudflare/worker/deploy/');
+        $scope = $this->createStub(ScopeConfigInterface::class);
+        $scope->method('isSetFlag')->willReturnCallback(static fn(string $path): bool => $path === 'web/seo/use_rewrites');
         $lock = $this->createMock(LockManagerInterface::class);
         $lock->method('lock')->willReturn(true);
         $flags = $this->createMock(FlagManager::class);
@@ -473,7 +532,7 @@ class DeployTest extends TestCase
                 $config,
                 new AdminLocation(
                     $url,
-                    $this->createMock(ScopeConfigInterface::class),
+                    $scope,
                     $this->createMock(StoreManagerInterface::class)
                 ),
                 new RoutePlanner(),

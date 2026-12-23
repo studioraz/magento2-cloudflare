@@ -169,13 +169,6 @@
                         <comment>Lifetime of markers for responses the Worker cannot cache. Defaults to 120 seconds.</comment>
                         <config_path>srcloudflare/worker/hfp_ttl</config_path>
                     </field>
-                    <field id="bypass_paths" translate="label comment tooltip" sortOrder="40" type="textarea"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Additional Bypass Paths</label>
-                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
-                        <comment><![CDATA[Enter paths such as <code>/api</code> or <code>/rest</code>, one per line or separated by commas. The Worker uses these paths to skip caching for matching requests.]]></comment>
-                        <config_path>srcloudflare/worker/bypass_paths</config_path>
-                    </field>
                 </group>
             </group>
 
@@ -186,7 +179,7 @@
                 <field id="default_bypass_routes" translate="label comment" sortOrder="10" type="label"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Built-in Bypass Routes</label>
-                    <comment>Magento applies these exclusions during deployment. The Admin bypass is generated from the Magento Admin URL and is added where its hostname belongs to a selected zone.</comment>
+                    <comment>Start Deploy excludes the Admin path on each selected domain and its subdomains. Storefront paths follow each zone’s URL rewrite and store code settings. A dedicated Admin hostname is excluded in its own zone.</comment>
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\DefaultWorkerRoutes</frontend_model>
                 </field>
 
@@ -194,7 +187,7 @@
                        showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Additional Bypass Routes</label>
                     <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
-                    <comment><![CDATA[Add one path per row, such as <code>/api</code> or <code>/feeds</code>. Magento creates a route such as <code>/feeds/*</code> without a Worker for the domain and subdomains of each selected zone.]]></comment>
+                    <comment><![CDATA[Add one path per row for all selected domains and subdomains. Use <code>/feeds</code> for the path and its descendants, <code>/feeds/*</code> for the subtree or <code>/feeds*</code> for any matching prefix. Only a final <code>*</code> is allowed. Save and click Start Deploy to apply additions or removals.]]></comment>
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\AdditionalBypassRoutes</frontend_model>
                     <backend_model>SR\Cloudflare\Model\System\Config\Backend\BypassRoutes</backend_model>
                 </field>

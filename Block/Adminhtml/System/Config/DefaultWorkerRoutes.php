@@ -9,8 +9,10 @@ use Magento\Config\Block\System\Config\Form\Field;
 use Magento\Framework\Data\Form\Element\AbstractElement;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\View\Helper\SecureHtmlRenderer;
+use SR\Cloudflare\Config\CacheConfig;
 use SR\Cloudflare\Model\Worker\AdminLocation;
 use SR\Cloudflare\Model\Worker\RoutePlanner;
+use SR\Cloudflare\Model\ZoneDirectory;
 
 class DefaultWorkerRoutes extends Field
 {
@@ -19,6 +21,8 @@ class DefaultWorkerRoutes extends Field
     public function __construct(
         Context $context,
         private readonly AdminLocation $adminLocation,
+        private readonly CacheConfig $cacheConfig,
+        private readonly ZoneDirectory $zoneDirectory,
         SecureHtmlRenderer $secureRenderer,
         array $data = []
     ) {
@@ -28,18 +32,38 @@ class DefaultWorkerRoutes extends Field
     /** @return list<string> */
     public function getDefaultPatterns(): array
     {
-        return RoutePlanner::DEFAULT_BYPASS_PATTERNS;
+        $prefixes = [];
+        foreach ($this->getSelectedDomains() as $domain) {
+            $prefixes = array_merge($prefixes, $this->cacheConfig->getStorefrontPrefixes($domain));
+        }
+        return RoutePlanner::defaultPatterns(
+            array_values(array_unique($prefixes ?: $this->cacheConfig->getStorefrontPrefixes()))
+        );
     }
 
-    public function getAdminPattern(): ?string
+    /** @return list<string> */
+    public function getAdminPatterns(): array
     {
         try {
             [$host, $path, $dedicated] = $this->adminLocation->resolve();
         } catch (LocalizedException) {
-            return null;
+            return [];
         }
 
-        return RoutePlanner::formatAdminBypassPattern($host, $path, $dedicated);
+        $patterns = [$path . '*'];
+        foreach ($this->getSelectedDomains() as $domain) {
+            if ($dedicated && RoutePlanner::matchesZone($host, $domain)) {
+                $patterns[] = $host . '/*';
+                break;
+            }
+        }
+        return $patterns;
+    }
+
+    /** @return list<string> */
+    private function getSelectedDomains(): array
+    {
+        return array_values($this->zoneDirectory->getSelectedZones($this->zoneDirectory->getSavedZones() ?? []));
     }
 
     protected function _getElementHtml(AbstractElement $element): string

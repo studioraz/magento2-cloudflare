@@ -41,9 +41,6 @@ const FILTER_GET = [
     'add', 'click', 'gtm_debug',
 ];
 
-// Bypass path segments (mirrors VCL vcl_recv pass rules)
-const STATIC_BYPASS = ['/customer', '/checkout', '/catalogsearch'];
-
 // Keep new entries separate from HTML cached by the previous fetch() strategy.
 const CACHE_KEY_VERSION = '2';
 const CACHE_KEY_PARAMS = ['__fpc', '__vary', '__ssl', '__gql_cache_id', '__gql_auth', '__gql_store', '__gql_currency'];
@@ -179,10 +176,8 @@ function vclRecv(request, config) {
 function shouldBypassPath(pathname, config) {
     const lower = pathname.toLowerCase();
 
-    // Static bypass segments: /customer, /checkout, /catalogsearch
-    for (const seg of STATIC_BYPASS) {
-        if (lower.includes(seg)) return true;
-    }
+    // Store codes, mixed case and bare paths with query strings can miss the edge routes.
+    if (/\/(?:customer|checkout|catalogsearch|rest)(?:\/|$)/.test(lower)) return true;
 
     // Static files — CF CDN handles natively (VCL line 91-93)
     if (/^\/(pub\/)?(media|static)\//.test(lower)) return true;
@@ -190,7 +185,7 @@ function shouldBypassPath(pathname, config) {
     // Health check (VCL line 70-73)
     if (/^\/(pub\/)?health_check\.php$/.test(lower)) return true;
 
-    // Extra configurable bypass paths
+    // Older stores may still have substring exclusions that cannot be expressed as routes.
     for (const seg of config.bypassPaths) {
         if (seg && lower.includes(seg)) return true;
     }

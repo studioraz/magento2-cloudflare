@@ -26,7 +26,7 @@ class DeploymentConfiguration
      * The activation namespace and credentials are not administrator-controlled Worker settings.
      *
      * @param array<string, string> $zones Selected zone IDs and domains
-     * @return array{script: string, bindings: array, plans: array, adminRoutes: array, hash: string}
+     * @return array{script: string, bindings: array, plans: array, hash: string}
      */
     public function build(array $zones): array
     {
@@ -36,26 +36,36 @@ class DeploymentConfiguration
             throw new LocalizedException(__('Could not read the Cloudflare Worker script.'));
         }
 
-        $paths = array_filter(
-            array_map('trim', explode(',', $this->config->getWorkerBypassPaths())),
-            static fn(string $path): bool => $path !== ''
-        );
-        sort($paths, SORT_STRING);
         $bindings = [
             'DEBUG' => $this->config->getWorkerDebug() ? 'true' : 'false',
             'DEFAULT_TTL' => (string) $this->config->getWorkerTtl(),
             'HFP_TTL' => (string) $this->config->getWorkerHfpTtl(),
-            'BYPASS_PATHS' => implode(',', array_unique($paths)),
         ];
+        $legacy = $this->config->getLegacyBypassPaths();
+        if ($legacy) {
+            // Old substring matches (including store codes) cannot all be expressed as edge routes.
+            sort($legacy, SORT_STRING);
+            $bindings['BYPASS_PATHS'] = implode(',', $legacy);
+        }
 
         $worker = $this->config->getWorkerName();
-        $plans = $adminRoutes = [];
+        $plans = [];
+        if (count($zones) > RoutePlanner::MAX_ZONES_PER_WORKER) {
+            throw new LocalizedException(__('A Worker can serve up to %1 zones.', RoutePlanner::MAX_ZONES_PER_WORKER));
+        }
         if ($zones !== []) {
             [$host, $path, $dedicated] = $this->adminLocation->resolve();
             $bypass = $this->config->getWorkerRouteBypassPaths();
             foreach ($zones as $id => $domain) {
-                $plans[$id] = $this->planner->plan($domain, $worker, $host, $path, $dedicated, $bypass);
-                $adminRoutes[$id] = $this->planner->getAdminBypassPattern($domain, $host, $path, $dedicated);
+                $plans[$id] = $this->planner->plan(
+                    $domain,
+                    $worker,
+                    $host,
+                    $path,
+                    $dedicated,
+                    $bypass,
+                    $this->config->getStorefrontPrefixes($domain)
+                );
             }
         }
 
@@ -73,6 +83,6 @@ class DeploymentConfiguration
             'routes' => $sortedPlans,
         ]));
 
-        return compact('script', 'bindings', 'plans', 'adminRoutes', 'hash');
+        return compact('script', 'bindings', 'plans', 'hash');
     }
 }

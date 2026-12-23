@@ -20,32 +20,51 @@ class AdminLocationTest extends TestCase
     public function testUsesTheConfiguredAdminPrefixOrDedicatedHostname(
         bool $customUrl,
         string $storeHost,
-        string $expectedPattern
+        bool $dedicated
     ): void {
         $url = $this->createMock(UrlInterface::class);
         $url->expects(self::once())->method('getUrl')
             ->with('srcloudflare/worker/deploy', ['_nosecret' => true])
             ->willReturn('https://ADMIN.example.com/shop/control-panel/srcloudflare/worker/deploy/?fixture=1');
-        $scope = $this->createMock(ScopeConfigInterface::class);
-        $scope->method('isSetFlag')->with('admin/url/use_custom')->willReturn($customUrl);
-        $store = $this->createMock(Store::class);
+        $scope = $this->createStub(ScopeConfigInterface::class);
+        $scope->method('isSetFlag')->willReturnCallback(
+            static fn(string $path): bool => $path === Store::XML_PATH_USE_REWRITES || $customUrl
+        );
+        $store = $this->createStub(Store::class);
         $store->method('getBaseUrl')->willReturn('https://' . $storeHost . '/');
-        $stores = $this->createMock(StoreManagerInterface::class);
+        $stores = $this->createStub(StoreManagerInterface::class);
         $stores->method('getStores')->willReturn([$store]);
 
         $location = (new AdminLocation($url, $scope, $stores))->resolve();
 
-        self::assertSame($expectedPattern, RoutePlanner::formatAdminBypassPattern(...$location));
-        self::assertSame($expectedPattern, (new RoutePlanner())->getAdminBypassPattern('example.com', ...$location));
+        self::assertSame(['admin.example.com', '/shop/control-panel', $dedicated], $location);
+        $plan = (new RoutePlanner())->plan('example.com', 'magento-fpc', ...$location, bypassPaths: '');
+        self::assertArrayHasKey('example.com/shop/control-panel*', $plan);
+        self::assertArrayHasKey('*.example.com/shop/control-panel*', $plan);
+        self::assertSame($dedicated, array_key_exists('admin.example.com/*', $plan));
     }
 
     public static function adminHosts(): array
     {
         return [
-            'default backend URL' => [false, 'shop.example.com', 'admin.example.com/shop/control-panel*'],
-            'custom URL on a storefront host' => [true, 'admin.example.com', 'admin.example.com/shop/control-panel*'],
-            'dedicated custom hostname' => [true, 'shop.example.com', 'admin.example.com/*'],
+            'default backend URL' => [false, 'shop.example.com', false],
+            'custom URL on a storefront host' => [true, 'admin.example.com', false],
+            'dedicated custom hostname' => [true, 'shop.example.com', true],
         ];
+    }
+
+    public function testDisabledRewritesUseTheSameSingleAdminPathInCliAndWeb(): void
+    {
+        foreach (['/shop/control', '/shop/index.php/control'] as $path) {
+            $url = $this->createStub(UrlInterface::class);
+            $url->method('getUrl')->willReturn('https://private.test' . $path . '/srcloudflare/worker/deploy/');
+            $location = new AdminLocation(
+                $url,
+                $this->createStub(ScopeConfigInterface::class),
+                $this->createStub(StoreManagerInterface::class)
+            );
+            self::assertSame(['private.test', '/shop/index.php/control', false], $location->resolve());
+        }
     }
 
     public function testRejectsAnAdminUrlWithoutABackendPath(): void

@@ -8,13 +8,16 @@ use Magento\Framework\App\Cache\StateInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\PageCache\Model\Cache\Type;
 use Magento\PageCache\Model\Config as PageCacheConfig;
+use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use SR\Cloudflare\Model\Worker\RoutePlanner;
 
 class CacheConfig extends \SR\Gateway\Model\Config\Config
 {
     public const EXT_ALIAS = 'srcloudflare';
     public const DEFAULT_PATH_GROUP = 'cache';
     public const WORKER_PATH_GROUP = 'worker';
+    public const LEGACY_BYPASS_PATHS = 'srcloudflare/worker/bypass_paths';
     public const ZONE_SELECTION_PATH = 'srcloudflare/cache/zone_selection';
 
     /**
@@ -193,25 +196,53 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return 120;
     }
 
-    public function getWorkerAdminPath(): string
+    /**
+     * Use the storefront's URL settings even when deployment runs under a separate Admin hostname.
+     *
+     * @return list<string>
+     */
+    public function getStorefrontPrefixes(?string $domain = null): array
     {
-        return (string) ($this->getValue('admin_path', self::WORKER_PATH_GROUP) ?: 'admin');
+        $prefixes = [];
+        foreach ($this->storeManager->getStores() as $store) {
+            foreach ([false, true] as $secure) {
+                $url = $store->getBaseUrl('web', $secure);
+                $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+                if ($domain !== null && !RoutePlanner::matchesZone($host, $domain)) {
+                    continue;
+                }
+                $prefix = rtrim((string) parse_url($url, PHP_URL_PATH), '/');
+                if (!$store->getConfig(Store::XML_PATH_USE_REWRITES) && !str_ends_with($prefix, '/index.php')) {
+                    $prefix .= '/index.php';
+                }
+                if ($store->isUseStoreInUrl()) {
+                    $prefix .= '/' . $store->getCode();
+                }
+                $prefixes[$prefix] = true;
+            }
+        }
+
+        if (!$prefixes) {
+            return [$this->scopeConfig->isSetFlag(Store::XML_PATH_USE_REWRITES) ? '' : '/index.php'];
+        }
+        return array_keys($prefixes);
     }
 
-    public function getWorkerBypassPaths(): string
+    /** @return list<string> */
+    public function getLegacyBypassPaths(): array
     {
-        return $this->getBypassPaths(self::WORKER_PATH_GROUP);
+        return RoutePlanner::splitPaths((string) $this->scopeConfig->getValue(self::LEGACY_BYPASS_PATHS));
     }
 
     public function getWorkerRouteBypassPaths(): string
     {
-        return $this->getBypassPaths('worker_routes');
-    }
-
-    private function getBypassPaths(string $group): string
-    {
-        $paths = (string) $this->getGlobalValue('bypass_paths', $group);
-        return str_replace(["\r\n", "\r", "\n"], ',', $paths);
+        $paths = RoutePlanner::splitPaths((string) $this->getGlobalValue('bypass_paths', 'worker_routes'));
+        foreach ($this->getLegacyBypassPaths() as $path) {
+            if (RoutePlanner::isValidBypassPath($path)) {
+                $paths[] = RoutePlanner::legacyPattern($path);
+            }
+        }
+        return implode(',', array_unique($paths));
     }
 
     /**

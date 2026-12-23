@@ -21,6 +21,7 @@
     - [Deployment Steps](#deployment-steps)
     - [Applying saved Worker changes](#applying-saved-worker-changes)
     - [Worker Environment Variables](#worker-environment-variables)
+    - [Worker Routes](#worker-routes)
 8. [Automatic Cache Purging](#automatic-cache-purging)
     - [Queue setup and recovery](#queue-setup-and-recovery)
 9. [Image Optimization](#image-optimization)
@@ -49,7 +50,7 @@ Developed and maintained by [Studio Raz](https://studioraz.co.il/) and released 
 - Share the purge allowance across websites and retry failed purges independently for each zone.
 - Automatic cleanup of 50+ marketing/tracking query parameters (UTM, Facebook, Google Ads, etc.) to improve cache hit rates
 - GraphQL cache support with proper cache key handling
-- Configurable TTL, bypass paths, and debug headers
+- Configurable TTL, bypass routes, and debug headers
 - Hit-for-pass mechanism prevents cache pollution from uncacheable pages
 
 ### Image Optimization
@@ -161,7 +162,6 @@ In **Default Config**, the **Magento Cache** group shares its values with **Stor
 | Magento Cache | TTL for public content | `86400` | Sets the lifetime of public content in seconds. |
 | Worker Configuration | Worker Debug Mode | No | Adds diagnostic headers to Worker responses. |
 | Worker Configuration | Hit-For-Pass TTL (seconds) | `120` | Sets how long the Worker remembers that a response cannot be cached. |
-| Worker Configuration | Additional Bypass Paths | Not set | Skips caching inside the Worker for matching paths. Separate paths with commas or line breaks. |
 
 *Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Full Page Cache → Purge Configuration*
 
@@ -188,12 +188,12 @@ Changes apply without redeploying the Worker.
 
 | Setting | Default | Description |
 |---|---|---|
-| Built-in Bypass Routes | Automatic | Shows the exclusions for static files, media, Cloudflare services, REST and the Admin URL where applicable. |
+| Built-in Bypass Routes | Automatic | Shows exclusions for the Admin path, customer accounts, checkout, catalog search, static files, media, Cloudflare services, health checks and REST. |
 | Additional Bypass Routes | Not set | Enter one path per row. After redeployment, matching requests bypass the Worker on each selected domain and its subdomains. |
 
 ## How It Works
 
-Cloudflare serves cached storefront pages and sends cache misses to Magento. Magento tags cacheable responses and uses those tags to clear affected pages when store content changes. The Worker passes through private pages such as checkout and customer account pages. The separate image optimization feature lets Cloudflare serve storefront images in a size and format appropriate for the shopper's browser.
+Cloudflare serves cached storefront pages and sends cache misses to Magento. Magento tags cacheable responses and uses those tags to clear affected pages when store content changes. Matching checkout and customer account requests skip the Worker. The separate image optimization feature lets Cloudflare serve storefront images in a size and format appropriate for the shopper's browser.
 
 ---
 
@@ -225,7 +225,7 @@ Magento shows a warning after you save changed deployment settings. **Active dep
 | Not Deployed | Complete the initial deployment steps above. |
 | No Zones Selected | Select and verify zones if you want to resume using the Worker. |
 
-Worker Debug Mode, Hit-For-Pass TTL, Additional Bypass Paths, the global TTL for public content, the selected zones, their effective routes and the bundled Worker script affect this status. Magento logging and purge queue settings do not require a deployment. Changing the Worker script during a module upgrade can also make a deployment necessary. The comparison uses the zones last discovered by Magento and does not audit manual changes to routes in Cloudflare.
+Worker Debug Mode, Hit-For-Pass TTL, global public TTL, selected zones, effective routes and the bundled Worker script affect this status. Changes to the Admin URL, store codes or URL rewrites can change the routes. Reordering rows, entering the same route twice, changing Magento logging or editing purge queue settings does not require deployment. The comparison uses the zones last discovered by Magento and does not audit manual changes to routes in Cloudflare.
 
 ### Worker Environment Variables
 
@@ -236,25 +236,35 @@ Magento supplies these bindings during deployment:
 | `DEBUG` | Boolean | Enables diagnostic `X-FPC-*` response headers for debugging. |
 | `DEFAULT_TTL` | Number | Fallback TTL for cacheable responses, taken from Magento's global **Full Page Cache > TTL for public content** (`system/full_page_cache/ttl`). |
 | `HFP_TTL` | Number | TTL in seconds for hit-for-pass markers. Default: `120`. |
-| `BYPASS_PATHS` | String | Additional Bypass Paths from Worker Configuration. Defaults to an empty string. The Worker receives matching requests and skips caching. |
+| `BYPASS_PATHS` | String | Present only for older exclusions that still require substring matching. Manage them under **Additional Bypass Routes**. |
 
 The Worker strips 50+ common marketing and tracking query parameters to improve cache hit rates. See the `FILTER_GET` constant in `CFWorker/FPC-worker.js` for the complete list.
 
-**Default bypass paths:** `/customer`, `/checkout`, `/catalogsearch`
-
 ### Worker Routes
 
-In Magento Admin under **Cloudflare Cache → Worker Routes** in **Default Config**, review the read-only routes for static files, media, `/cdn-cgi/*`, `/rest/*`, and the automatically detected Magento Admin URL. Under **Additional Bypass Routes**, click **Add Route** and enter one path per row, such as `/api` or `/feeds`. Use **Delete** to remove a row. A path like `/feeds` produces `/feeds/*` exclusions for the domain and subdomains of each selected zone. Magento uses this field to synchronize Cloudflare routes during deployment.
+Open **Default Config → Cloudflare Cache → Worker Routes**. Magento excludes the actual Admin path on every selected domain and its subdomains, even when the Admin runs on a private host. A dedicated Admin hostname also gets a full-host exclusion in its own selected zone. Protect the Admin at the origin. A bypass route does not restrict access.
 
-Save the configuration and run **Start Deploy**. Magento uses Cloudflare routes without a Worker script to exclude matching requests from Worker execution. [Cloudflare Workers Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior)
+**Before deploying**, check the [Cloudflare Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/) in each selected zone. They still apply when a request skips the Worker. Exclude Admin, account and checkout pages from any rule that forces caching or ignores the store's cache headers.
 
-When the configured Magento Admin host belongs to a selected zone, Magento prepares its bypass route before uploading the Worker. The route matches the Admin path on a shared host or the entire host for a dedicated Admin subdomain. A route configuration error stops the upload.
+Customer accounts, checkout and catalog search follow each storefront's base path, URL rewrite setting and store code. For example, with URL rewrites enabled the cart uses `/checkout/cart/`. With rewrites disabled it uses `/index.php/checkout/cart/`. Magento generates the form each storefront uses. Direct paths such as `/media/*`, `/rest/*` and your custom entries stay literal.
 
-If a previous deployment created routes from **Additional Bypass Paths**, add any routes you want to keep to **Additional Bypass Routes**. The next deployment removes obsolete Magento-managed routes.
+Under **Additional Bypass Routes**, click **Add Route** and enter one path per row. Use **Delete** to remove a row. Omit the hostname, query string and fragment. Paths are case-sensitive. Only a final wildcard is allowed. A site-wide wildcard is rejected.
+
+| Entry | Requests that skip the Worker |
+|---|---|
+| `/feeds` or `/feeds/` | The exact address `/feeds` and everything under `/feeds/`, including `/feeds/items.xml?lang=en`. |
+| `/feeds/*` | Only `/feeds/` and paths below it. |
+| `/feeds*` | Any address starting with `/feeds`, including `/feeds?lang=en` and `/feedstore`. |
+
+Save changes and click **Start Deploy** for additions, edits and removals. Magento installs [routes without a script](https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior) on each selected domain and its subdomains before uploading the Worker. Deployment removes obsolete routes only when Magento still owns them. Cloudflare allows [1,000 routes per zone and 1,000 routed zones per Worker](https://developers.cloudflare.com/workers/platform/limits/#routes-and-domains). Leave space for new routes while existing routes are still active.
+
+Existing **Additional Bypass Paths** appear in the same table. Magento converts supported prefixes to routes and preserves the original substring match inside the Worker until you edit or remove the row. Existing fragments that cannot become routes keep their previous behavior.
 
 <img width="1722" height="792" alt="Screenshot 2026-04-02 at 00 07 42" src="https://github.com/user-attachments/assets/7cd66c65-baf0-43f4-b710-394460d15ee4" />
 
-The Worker also has internal cache-bypass rules for requests it receives.
+Cloudflare compares the full URL including the query string. Alternate paths such as `/checkout?step=1` may still reach the Worker. It skips caching for account, checkout, search and REST paths. Magento clears the customer vary cookie on logout even when Cloudflare skips the Worker.
+
+GraphQL keeps its request-specific cache rules. POST requests and authenticated GraphQL requests without a Magento cache ID bypass caching. Sitemap filenames and locations vary by store, and `/robots.txt` can be cached when the origin permits it. Add a custom route if either file should skip the Worker.
 
 ### Magento home page speed
 
@@ -345,6 +355,7 @@ When enabled, Magento's local image cache generation is skipped entirely. Images
 
 **Worker debug headers missing**
 
+- Check **Worker Routes** first. Requests that skip the Worker have no `X-FPC-*` headers even with debug mode enabled.
 - Enable **Worker Configuration → Worker Debug Mode**, save the configuration, and run **Start Deploy**.
 
 **Images are served in original format instead of WebP/AVIF**

@@ -57,6 +57,22 @@ class DeploymentConfigurationTest extends TestCase
         self::assertSame(file_get_contents(dirname(__DIR__, 4) . '/CFWorker/FPC-worker.js'), $snapshot['script']);
     }
 
+    public function testOnlyEffectiveUrlChangesRequireRedeployment(): void
+    {
+        $baseline = $this->build(admin: '/shop/admin');
+        $updated = $this->build(routes: '/api/,/feed,/customer,/checkout/*', admin: '/shop/admin');
+        self::assertSame($baseline['hash'], $updated['hash']);
+        self::assertSame($baseline['plans'], $updated['plans']);
+        self::assertNotSame($baseline['hash'], $this->build(admin: '/shop/admin', prefixes: ['/index.php'])['hash']);
+    }
+
+    public function testRejectsTooManyZonesBeforeBuildingRoutes(): void
+    {
+        $this->expectException(\Magento\Framework\Exception\LocalizedException::class);
+        $this->expectExceptionMessage('up to 1000 zones');
+        $this->build(zones: array_fill(0, 1001, 'example.org'));
+    }
+
     private function build(
         bool $debug = false,
         int $ttl = 86400,
@@ -65,18 +81,20 @@ class DeploymentConfigurationTest extends TestCase
         string $routes = '/api,/feed',
         array $zones = self::ZONES,
         string $admin = '/admin',
-        string $name = 'magento-fpc'
+        string $name = 'magento-fpc',
+        array $prefixes = ['']
     ): array {
         $config = $this->createMock(CacheConfig::class);
         $config->method('getWorkerName')->willReturn($name);
         $config->method('getWorkerDebug')->willReturn($debug);
         $config->method('getWorkerTtl')->willReturn($ttl);
         $config->method('getWorkerHfpTtl')->willReturn($hfp);
-        $config->method('getWorkerBypassPaths')->willReturn($paths);
+        $config->method('getLegacyBypassPaths')->willReturn(RoutePlanner::splitPaths($paths));
         $config->method('getWorkerRouteBypassPaths')->willReturn($routes);
+        $config->method('getStorefrontPrefixes')->willReturn($prefixes);
         $config->expects(self::never())->method('getApiToken');
         $config->expects(self::never())->method('isDebugEnabled');
-        $location = $this->createMock(AdminLocation::class);
+        $location = $this->createStub(AdminLocation::class);
         $location->method('resolve')->willReturn(['example.com', $admin, false]);
 
         return (new DeploymentConfiguration($config, $location, new RoutePlanner(), new Json()))->build($zones);

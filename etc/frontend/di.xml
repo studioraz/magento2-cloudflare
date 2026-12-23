@@ -75,6 +75,9 @@
     </type>
 
     <type name="Magento\Framework\App\Response\Http">
+        <plugin name="sr_cloudflare_clear_logout_vary"
+                type="SR\Cloudflare\Plugin\ClearLogoutVary"
+                sortOrder="110"/>
         <plugin name="sr_cloudflare_response_cache_tag_header"
                 type="SR\Cloudflare\Plugin\AddCacheTagHeader"
                 sortOrder="100"/>

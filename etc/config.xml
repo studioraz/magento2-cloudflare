@@ -25,7 +25,6 @@
             <worker>
                 <name>magento-fpc</name>
                 <debug>0</debug>
-                <hfp_ttl>120</hfp_ttl>
             </worker>
 
             <worker_routes>

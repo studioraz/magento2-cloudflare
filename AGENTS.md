@@ -36,7 +36,7 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 
 ## Cache Integration Rules
 - Keep lookup and storage on the same explicit Cache API key. `MAGENTO_CACHE_NAMESPACE` separates activations through `__fpc`. Managed deployments require the Magento origin readiness header before storing a response.
-- Validate origin responses before storing HTML. Vary changes/deletion must not populate the old context's entry. Preserve origin cookies on MISS/pass and remove them from stored copies/HIT.
+- Store only validated GET responses (200 or 404). Skip writes for uncacheable responses and Vary changes or deletion. Ignore old cached 204 entries. Preserve origin cookies on MISS/pass and remove them from stored copies/HIT.
 - Origin fetches use `cache: 'no-store'`; require compatibility date 2024-11-11 or later, or `cache_option_enabled`. Do not combine this option with `cf.cacheTtl`.
 - Cache API storage is local to each data center. Magento passes Worker bindings on upload, including the global FPC TTL.
 - Change the global cache application through `Model/Worker/CacheEngine.php`. A successful write to `env.php` also updates the Magento `system` configuration hash before reinitializing configuration. Preserve the current engine until deployment and selected routes succeed.

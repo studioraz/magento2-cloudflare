@@ -185,17 +185,6 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return (int) $globalTtl;
     }
 
-    public function getWorkerHfpTtl(): int
-    {
-        $value = $this->getGlobalValue('hfp_ttl', self::WORKER_PATH_GROUP);
-
-        if ($value !== null && $value !== '') {
-            return (int) $value;
-        }
-
-        return 120;
-    }
-
     /**
      * Use the storefront's URL settings even when deployment runs under a separate Admin hostname.
      *

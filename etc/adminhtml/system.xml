@@ -161,14 +161,6 @@
                         <comment>Adds diagnostic headers to Worker responses for cache troubleshooting.</comment>
                         <config_path>srcloudflare/worker/debug</config_path>
                     </field>
-                    <field id="hfp_ttl" translate="label comment tooltip" sortOrder="30" type="text"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Hit-For-Pass TTL (seconds)</label>
-                        <validate>validate-digits</validate>
-                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
-                        <comment>Lifetime of markers for responses the Worker cannot cache. Defaults to 120 seconds.</comment>
-                        <config_path>srcloudflare/worker/hfp_ttl</config_path>
-                    </field>
                 </group>
             </group>
 

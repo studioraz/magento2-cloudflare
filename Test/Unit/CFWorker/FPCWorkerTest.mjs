@@ -173,30 +173,80 @@ test('POST to a static path still uses dynamic pass', async (t) => {
     assert.deepEqual(response.headers.getSetCookie(), sessionCookies);
 });
 
-test('hit-for-pass fetch bypasses cache and preserves origin session cookies', async (t) => {
-    const request = new Request('https://example.com/custom/session/?utm_source=test', {
-        headers: { Cookie: 'PHPSESSID=guest-session; X-Magento-Vary=guest-variation' },
-        redirect: 'manual',
-    });
-    t.mock.method(caches.default, 'match', async (key) => {
-        assert.equal(new URL(key.url).pathname, '/custom/session/');
-        return new Response(null, { status: 204, headers: { 'X-FPC-HFP': '1' } });
-    });
-    const fetchMock = t.mock.method(globalThis, 'fetch', async (incoming, options) => {
-        assert.deepEqual(options, noCacheOptions);
-        assert.equal(incoming.url, 'https://example.com/custom/session/');
-        assert.equal(incoming.headers.get('Cookie'), request.headers.get('Cookie'));
-        assert.equal(incoming.redirect, 'manual');
-        return sessionResponse();
-    });
+for (const [status, cacheControl, reason] of [
+    [302, 'public', 'status-302'],
+    [503, 'public', 'status-503'],
+    [200, 'private', 'private'],
+    [200, 'no-store', 'no-store'],
+    [200, 'no-cache', 'no-store'],
+    [200, 'public, max-age=0', 'no-store'],
+]) {
+    test(`the next public response is cached immediately after ${status} ${cacheControl}`, async (t) => {
+        const request = new Request('https://example.com/product.html?utm_source=test', {
+            headers: { Cookie: 'PHPSESSID=guest-session; X-Magento-Vary=guest-variation' },
+            redirect: 'manual',
+        });
+        const env = { DEBUG: 'true' };
+        const stored = new Map();
+        t.mock.method(caches.default, 'match', async (key) => stored.get(key.url)?.clone());
+        t.mock.method(caches.default, 'put', async (key, response) => stored.set(key.url, response));
+        let origin = sessionResponse(status);
+        origin.headers.set('Cache-Control', cacheControl);
+        const fetchMock = t.mock.method(globalThis, 'fetch', async (incoming, options) => {
+            assert.deepEqual(options, noCacheOptions);
+            assert.equal(incoming.url, 'https://example.com/product.html');
+            assert.equal(incoming.headers.get('Cookie'), request.headers.get('Cookie'));
+            assert.equal(incoming.redirect, 'manual');
+            return origin;
+        });
 
-    const response = await worker.fetch(request, { DEBUG: 'true' }, context);
+        const bypass = await worker.fetch(request, env, context);
+        assert.equal(bypass.status, status);
+        assert.equal(bypass.headers.get('CF-Cache-Status'), 'BYPASS');
+        assert.equal(bypass.headers.get('X-FPC-Reason'), reason);
+        assert.equal(bypass.headers.get('X-FPC-TTL'), '0');
+        assert.deepEqual(bypass.headers.getSetCookie(), sessionCookies);
+        assert.equal(stored.size, 0);
 
-    assert.equal(fetchMock.mock.callCount(), 1);
+        origin = new Response('public page', { headers: { 'Cache-Control': 'public, max-age=60' } });
+        const writes = [];
+        const miss = await worker.fetch(request, env, { waitUntil: (write) => writes.push(write) });
+        await Promise.all(writes);
+        assert.equal(miss.headers.get('CF-Cache-Status'), 'MISS');
+        assert.equal(miss.headers.get('X-FPC-TTL'), '60');
+        const hit = await worker.fetch(request, env, context);
+        assert.equal(hit.headers.get('CF-Cache-Status'), 'HIT');
+        assert.equal(await hit.text(), 'public page');
+        assert.equal(fetchMock.mock.callCount(), 2);
+    });
+}
+
+test('a cached 204 from an older deployment is ignored and replaced with the page', async (t) => {
+    const request = new Request('https://example.com/product.html');
+    let stored = new Response(null, { status: 204 });
+    t.mock.method(caches.default, 'match', async () => stored.clone());
+    t.mock.method(caches.default, 'put', async (_, response) => {
+        stored = response;
+    });
+    t.mock.method(globalThis, 'fetch', async () => new Response('restored page'));
+
+    const writes = [];
+    const response = await worker.fetch(request, {}, { waitUntil: (write) => writes.push(write) });
+    await Promise.all(writes);
     assert.equal(response.status, 200);
-    assert.deepEqual(response.headers.getSetCookie(), sessionCookies);
-    assert.equal(response.headers.get('X-FPC-Reason'), 'hit-for-pass');
-    assert.equal(response.headers.get('X-FPC-HFP'), null);
+    assert.equal(response.headers.get('CF-Cache-Status'), 'MISS');
+    assert.equal(await stored.text(), 'restored page');
+});
+
+test('a cached 404 is still a valid page hit', async (t) => {
+    t.mock.method(caches.default, 'match', async () => new Response('not found', { status: 404 }));
+    t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected origin request'));
+
+    const response = await worker.fetch(new Request('https://example.com/missing.html'), {}, context);
+
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('CF-Cache-Status'), 'HIT');
+    assert.equal(await response.text(), 'not found');
 });
 
 for (const path of ['/', '/category/', '/product.html', '/customer-service', '/checkout-guide', '/catalogsearch-tips',

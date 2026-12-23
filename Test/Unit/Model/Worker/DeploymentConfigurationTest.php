@@ -29,7 +29,6 @@ class DeploymentConfigurationTest extends TestCase
         return [
             'debug' => [['debug' => true]],
             'global FPC TTL' => [['ttl' => 100]],
-            'hit for pass TTL' => [['hfp' => 0]],
             'runtime bypass' => [['paths' => '/one']],
             'route bypass' => [['routes' => '/three']],
             'selected zones' => [['zones' => ['a' => 'example.com']]],
@@ -51,7 +50,6 @@ class DeploymentConfigurationTest extends TestCase
         self::assertSame([
             'DEBUG' => 'false',
             'DEFAULT_TTL' => '86400',
-            'HFP_TTL' => '120',
             'BYPASS_PATHS' => '/one,/two',
         ], $reordered['bindings']);
         self::assertSame(file_get_contents(dirname(__DIR__, 4) . '/CFWorker/FPC-worker.js'), $snapshot['script']);
@@ -76,7 +74,6 @@ class DeploymentConfigurationTest extends TestCase
     private function build(
         bool $debug = false,
         int $ttl = 86400,
-        int $hfp = 120,
         string $paths = '/one,/two',
         string $routes = '/api,/feed',
         array $zones = self::ZONES,
@@ -88,7 +85,6 @@ class DeploymentConfigurationTest extends TestCase
         $config->method('getWorkerName')->willReturn($name);
         $config->method('getWorkerDebug')->willReturn($debug);
         $config->method('getWorkerTtl')->willReturn($ttl);
-        $config->method('getWorkerHfpTtl')->willReturn($hfp);
         $config->method('getLegacyBypassPaths')->willReturn(RoutePlanner::splitPaths($paths));
         $config->method('getWorkerRouteBypassPaths')->willReturn($routes);
         $config->method('getStorefrontPrefixes')->willReturn($prefixes);

@@ -69,15 +69,8 @@ export default {
 
         // --- vcl_hit ---
         const cached = await caches.default.match(cacheKey);
-        if (cached) {
-            // Hit-for-pass marker — known uncacheable URL, fetch from origin
-            if (cached.headers.get('X-FPC-HFP') === '1') {
-                const passResp = await fetchOrigin(recv.request);
-                return vclDeliver(passResp, 'UNCACHEABLE', config, request, {
-                    reason: 'hit-for-pass', ttl: null, cacheKey: cacheKey.url,
-                    cfStatus: 'CACHE_API_HIT', startTime,
-                });
-            }
+        // Older deployments may have left empty 204 entries under the same key.
+        if (cached && isCacheableStatus(cached.status)) {
             return vclDeliver(cached, 'HIT', config, request, {
                 reason: 'hit', ttl: null, cacheKey: cacheKey.url,
                 cfStatus: 'CACHE_API_HIT', startTime,
@@ -95,31 +88,14 @@ export default {
         }
         const backend = vclBackendResponse(recv.request, response, config);
 
-        if (backend.cacheable) {
-            // HEAD has no body and must not populate the GET cache entry.
-            if (request.method === 'GET') {
-                ctx.waitUntil(caches.default.put(
-                    cacheKey,
-                    buildCacheResponse(response, backend.ttl, request)
-                ));
-            }
-            return vclDeliver(response, 'MISS', config, request, {
-                reason: backend.reason, ttl: backend.ttl, cacheKey: cacheKey.url,
-                cfStatus: 'CACHE_API_MISS', startTime,
-            });
+        // HEAD has no body and must not populate the GET cache entry.
+        if (backend.cacheable && request.method === 'GET') {
+            ctx.waitUntil(caches.default.put(
+                cacheKey,
+                buildCacheResponse(response, backend.ttl, request)
+            ));
         }
-
-        // Store only a bodyless bypass marker; uncacheable HTML is never stored.
-        // Vary transitions have ttl=0 so the next request can use its new context.
-        if (backend.ttl > 0) {
-            ctx.waitUntil(
-                caches.default.put(
-                    cacheKey,
-                    buildHitForPassMarker(config, request)
-                )
-            );
-        }
-        return vclDeliver(response, 'UNCACHEABLE', config, request, {
+        return vclDeliver(response, backend.cacheable ? 'MISS' : 'UNCACHEABLE', config, request, {
             reason: backend.reason, ttl: backend.ttl, cacheKey: cacheKey.url,
             cfStatus: 'CACHE_API_MISS', startTime,
         });
@@ -134,7 +110,6 @@ function buildConfig(env) {
     return {
         debug:       env.DEBUG === 'true',
         defaultTtl:  parseInt(env.DEFAULT_TTL || '86400', 10),
-        hfpTtl:      parseInt(env.HFP_TTL || '120', 10),
         bypassPaths: (env.BYPASS_PATHS || '').split(',').map(s => s.trim()).filter(Boolean),
         cacheNamespace: env.MAGENTO_CACHE_NAMESPACE || '',
     };
@@ -237,18 +212,22 @@ function vclHash(request, cacheNamespace) {
 // Mirrors varnish7.vcl lines 144-201
 // ─────────────────────────────────────────────────────────────────────────────
 
+function isCacheableStatus(status) {
+    return status === 200 || status === 404;
+}
+
 function vclBackendResponse(request, response, config) {
     const cc = response.headers.get('Cache-Control') || '';
     const sc = response.headers.get('Surrogate-Control') || '';
 
     // 1. Only cache 200 and 404 (VCL line 161)
-    if (response.status !== 200 && response.status !== 404) {
-        return { cacheable: false, ttl: config.hfpTtl, reason: 'status-' + response.status };
+    if (!isCacheableStatus(response.status)) {
+        return { cacheable: false, ttl: 0, reason: 'status-' + response.status };
     }
 
     // 2. Cache-Control: private → uncacheable (VCL line 161)
     if (/(?:^|,)\s*private(?:\s*=|\s*,|\s*$)/i.test(cc)) {
-        return { cacheable: false, ttl: config.hfpTtl, reason: 'private' };
+        return { cacheable: false, ttl: 0, reason: 'private' };
     }
 
     // 3. Parse TTL
@@ -275,7 +254,7 @@ function vclBackendResponse(request, response, config) {
         || /(?:^|,)\s*no-store(?:\s*,|\s*$)/i.test(sc)
         || (!response.headers.get('Surrogate-Control') && hasNoCacheDirective)
         || response.headers.get('Vary') === '*') {
-        return { cacheable: false, ttl: config.hfpTtl, reason: 'no-store' };
+        return { cacheable: false, ttl: 0, reason: 'no-store' };
     }
 
     // 6. GraphQL cache-id mismatch (VCL lines 196-199)
@@ -310,17 +289,6 @@ function buildCacheResponse(response, ttl, request) {
     stored.headers.set('X-FPC-Stored-At', String(Date.now()));
     addCacheTags(stored, request);
     return stored;
-}
-
-function buildHitForPassMarker(config, request) {
-    return new Response(null, {
-        status: 204,
-        headers: {
-            'Cache-Control': 's-maxage=' + config.hfpTtl,
-            'X-FPC-HFP': '1',
-            'Cache-Tag': new URL(request.url).hostname.replace(/[.-]/g, '_'),
-        },
-    });
 }
 
 function addCacheTags(response, request) {
@@ -415,7 +383,6 @@ function vclDeliver(response, cacheStatus, config, originalRequest, debugMeta = 
     resp.headers.delete('Via');
     resp.headers.delete('Link');
     resp.headers.delete('X-FPC-Original-Expires');
-    resp.headers.delete('X-FPC-HFP');
 
     // Debug headers — rich diagnostics for staging/development
     if (isDebug) {

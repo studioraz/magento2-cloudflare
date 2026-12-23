@@ -39,7 +39,6 @@ class DeploymentConfiguration
         $bindings = [
             'DEBUG' => $this->config->getWorkerDebug() ? 'true' : 'false',
             'DEFAULT_TTL' => (string) $this->config->getWorkerTtl(),
-            'HFP_TTL' => (string) $this->config->getWorkerHfpTtl(),
         ];
         $legacy = $this->config->getLegacyBypassPaths();
         if ($legacy) {

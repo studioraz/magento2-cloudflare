@@ -51,7 +51,7 @@ Developed and maintained by [Studio Raz](https://studioraz.co.il/) and released 
 - Automatic cleanup of 50+ marketing/tracking query parameters (UTM, Facebook, Google Ads, etc.) to improve cache hit rates
 - GraphQL cache support with proper cache key handling
 - Configurable TTL, bypass routes, and debug headers
-- Hit-for-pass mechanism prevents cache pollution from uncacheable pages
+- After a temporary error or a private response, the Worker can cache the next eligible page immediately.
 
 ### Image Optimization
 
@@ -154,14 +154,13 @@ While Cloudflare CDN is active, Magento keeps purging deselected zones until rou
 
 If **Test Credentials** reports an unavailable Zone ID, verify in Cloudflare that the zone was deleted. After confirmation, use **Forget deleted zone** on that row to remove its saved selection and route records. The consumer skips pending jobs for the removed zone. The shared Worker keeps serving the other zones. If the zone still exists, restore the token's access to it.
 
-In **Default Config**, the **Magento Cache** group shares its values with **Stores → Configuration → Advanced → System → Full Page Cache**. Changing the public TTL in either place or any setting in **Worker Configuration** requires [manual redeployment](#applying-saved-worker-changes) for the Worker to use the new values.
+In **Default Config**, the **Magento Cache** group shares its values with **Stores → Configuration → Advanced → System → Full Page Cache**. Changing the public TTL in either place or switching **Worker Debug Mode** requires [manual redeployment](#applying-saved-worker-changes) for the Worker to use the new values.
 
 | Group | Setting | Default | Description |
 |---|---|---|---|
 | Magento Cache | Caching Application | Built-in Cache | Selects the global cache engine. Use the Worker controls to switch Cloudflare CDN on or off. |
 | Magento Cache | TTL for public content | `86400` | Sets the lifetime of public content in seconds. |
 | Worker Configuration | Worker Debug Mode | No | Adds diagnostic headers to Worker responses. |
-| Worker Configuration | Hit-For-Pass TTL (seconds) | `120` | Sets how long the Worker remembers that a response cannot be cached. |
 
 *Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Full Page Cache → Purge Configuration*
 
@@ -205,7 +204,7 @@ The module includes a Cloudflare Worker script (`CFWorker/FPC-worker.js`) that m
 
 1. Create an account or user API token in Cloudflare with the required permissions. Save it with the **Account ID** under **Cloudflare Cache > Full Page Cache** in Default Config.
 2. Click **Test Credentials** to verify access and inspect the zones. To deploy to a subset, save the selection and run the test again.
-3. Set the **Worker Configuration** values, add any extra exclusions under **Worker Routes**, and save the configuration.
+3. Choose whether to enable **Worker Debug Mode**, add any extra exclusions under **Worker Routes**, and save the configuration.
 4. Click **Start Deploy** to configure the Worker and activate Cloudflare CDN. Check the result for each zone and review the active version and current cache engine.
 
 ### Applying saved Worker changes
@@ -225,7 +224,7 @@ Magento shows a warning after you save changed deployment settings. **Active dep
 | Not Deployed | Complete the initial deployment steps above. |
 | No Zones Selected | Select and verify zones if you want to resume using the Worker. |
 
-Worker Debug Mode, Hit-For-Pass TTL, global public TTL, selected zones, effective routes and the bundled Worker script affect this status. Changes to the Admin URL, store codes or URL rewrites can change the routes. Reordering rows, entering the same route twice, changing Magento logging or editing purge queue settings does not require deployment. The comparison uses the zones last discovered by Magento and does not audit manual changes to routes in Cloudflare.
+Worker Debug Mode, global public TTL, selected zones, effective routes and the bundled Worker script affect this status. Changes to the Admin URL, store codes or URL rewrites can change the routes. Reordering rows, entering the same route twice, changing Magento logging or editing purge queue settings does not require deployment. The comparison uses the zones last discovered by Magento and does not audit manual changes to routes in Cloudflare.
 
 ### Worker Environment Variables
 
@@ -235,7 +234,6 @@ Magento supplies these bindings during deployment:
 |---|---|---|
 | `DEBUG` | Boolean | Enables diagnostic `X-FPC-*` response headers for debugging. |
 | `DEFAULT_TTL` | Number | Fallback TTL for cacheable responses, taken from Magento's global **Full Page Cache > TTL for public content** (`system/full_page_cache/ttl`). |
-| `HFP_TTL` | Number | TTL in seconds for hit-for-pass markers. Default: `120`. |
 | `BYPASS_PATHS` | String | Present only for older exclusions that still require substring matching. Manage them under **Additional Bypass Routes**. |
 
 The Worker strips 50+ common marketing and tracking query parameters to improve cache hit rates. See the `FILTER_GET` constant in `CFWorker/FPC-worker.js` for the complete list.

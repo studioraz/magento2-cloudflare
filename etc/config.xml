@@ -17,9 +17,8 @@
                 <api_token backend_model="Magento\Config\Model\Config\Backend\Encrypted"/>
                 <zone_selection>all</zone_selection>
                 <purge_batch_size>100</purge_batch_size>
-                <purge_requests_per_second>4</purge_requests_per_second>
-                <purge_bucket_size>20</purge_bucket_size>
-                <api_requests_per_five_minutes>1080</api_requests_per_five_minutes>
+                <purge_requests_per_second>5</purge_requests_per_second>
+                <purge_bucket_size>25</purge_bucket_size>
                 <purge_max_attempts>10</purge_max_attempts>
             </cache>
 

@@ -91,20 +91,30 @@ class ConsumerTest extends TestCase
         self::assertSame(['a' => true, 'b' => false], $results);
     }
 
-    public function testQuotaDoesNotSpendTheLastAttemptAndSuccessCompletesDelivery(): void
+    public function testQuotaWaitPreservesBothZonesAndDoesNotSpendTheLastAttempt(): void
     {
         $api = $this->createMock(CloudflareApi::class);
-        $calls = 0;
-        $api->expects(self::exactly(2))->method('request')->willReturnCallback(static function () use (&$calls) {
-            if (++$calls === 1) {
-                throw new QuotaUnavailable(0.001);
+        $calls = [];
+        $api->expects(self::exactly(3))->method('request')->willReturnCallback(
+            static function ($method, $path, $body) use (&$calls) {
+                $calls[] = [$path, $body];
+                if (count($calls) === 1) {
+                    throw new QuotaUnavailable(0.001);
+                }
+                return ['success' => true];
             }
-            return ['success' => true];
-        });
+        );
         $delivery = $this->createMock(Delivery::class);
         $delivery->expects(self::never())->method('retry');
-        $delivery->expects(self::once())->method('finish');
-        $this->runBatch([$this->message('a', 9)], $api, $delivery, $this->createStub(LoggerInterface::class));
+        $delivery->expects(self::exactly(2))->method('finish');
+        $items = [$this->message('a', 9), $this->message('b', 9)];
+        $this->runBatch($items, $api, $delivery, $this->createStub(LoggerInterface::class));
+        $body = ['tags' => ['cat_p_1']];
+        self::assertSame([
+            ['/zones/a/purge_cache', $body],
+            ['/zones/a/purge_cache', $body],
+            ['/zones/b/purge_cache', $body],
+        ], $calls);
     }
 
     public function testPreviouslyFailedAndDeletedTargetsCannotReachTheApi(): void

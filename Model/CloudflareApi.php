@@ -169,7 +169,8 @@ class CloudflareApi
             CURLOPT_FOLLOWLOCATION => false,
         ]);
 
-        $logPath = preg_replace('#/(accounts|zones|scripts|routes)/[^/]+#', '/$1/{id}', explode('?', $path, 2)[0]);
+        $endpoint = explode('?', $path, 2)[0];
+        $logPath = preg_replace('#/(accounts|zones|scripts|routes)/[^/]+#', '/$1/{id}', $endpoint);
         $log = [
             'client' => CurlAdapter::class,
             'client_config' => ['timeout' => $timeout, 'connect_timeout' => 5],
@@ -184,7 +185,7 @@ class CloudflareApi
         if ($body !== null) {
             $log['headers']['Content-Type'] = $multipart ? 'multipart/form-data' : 'application/json';
         }
-        $this->limiter->reserve(str_ends_with($path, '/purge_cache'));
+        $this->limiter->reserve(str_ends_with($endpoint, '/purge_cache'));
         $started = microtime(true);
         try {
             $client->write($method, self::BASE_URL . $path, '1.1', $headers, $requestBody);

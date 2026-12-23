@@ -144,19 +144,13 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
     public function getPurgeRequestsPerSecond(): float
     {
         $rate = (float) $this->getGlobalValue('purge_requests_per_second');
-        return $rate > 0 ? $rate : 4.0;
+        return $rate > 0 ? $rate : 5.0;
     }
 
     public function getPurgeBucketSize(): int
     {
         $size = (int) $this->getGlobalValue('purge_bucket_size');
-        return $size > 0 ? $size : 20;
-    }
-
-    public function getApiRequestLimit(): int
-    {
-        $limit = (int) $this->getGlobalValue('api_requests_per_five_minutes');
-        return $limit > 0 ? $limit : 1080;
+        return $size > 0 ? $size : 25;
     }
 
     public function getPurgeMaxAttempts(): int

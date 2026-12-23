@@ -13,6 +13,7 @@ use Psr\Log\NullLogger;
 use SR\Cloudflare\Config\CacheConfig;
 use SR\Cloudflare\Exception\CloudflareApiException;
 use SR\Cloudflare\Model\CloudflareApi;
+use SR\Cloudflare\Model\PurgeQueue\Limiter;
 use SR\Gateway\Model\Http\Adapter\CurlAdapter;
 use SR\Gateway\Model\Http\Adapter\CurlAdapterFactory;
 
@@ -54,6 +55,8 @@ class CloudflareApiTest extends TestCase
 
     public function testRetriesVerificationForAnUnprefixedTokenAfterAccountUnauthorizedResponse(): void
     {
+        $limiter = $this->createMock(Limiter::class);
+        $limiter->expects(self::exactly(2))->method('reserve')->with(false);
         $http = $this->createMock(CurlAdapter::class);
         $paths = [];
         $http->expects(self::exactly(2))->method('write')->willReturnCallback(
@@ -68,7 +71,7 @@ class CloudflareApiTest extends TestCase
             $this->buildResponse(['success' => true, 'result' => ['status' => 'active']])
         );
 
-        $this->createApi($http, token: str_repeat('a', 40))->verifyToken();
+        $this->createApi($http, token: str_repeat('a', 40), limiter: $limiter)->verifyToken();
         self::assertSame([
             '/client/v4/accounts/' . self::ACCOUNT . '/tokens/verify',
             '/client/v4/user/tokens/verify',
@@ -131,6 +134,9 @@ class CloudflareApiTest extends TestCase
 
     public function testDoesNotExposeProviderErrorText(): void
     {
+        $limiter = $this->createMock(Limiter::class);
+        $limiter->expects(self::once())->method('reserve')->with(true);
+        $limiter->expects(self::once())->method('pause')->with(27);
         $http = $this->createMock(CurlAdapter::class);
         $http->method('singleExec')->willReturn($this->buildResponse([
             'success' => false,
@@ -153,7 +159,7 @@ class CloudflareApiTest extends TestCase
         );
 
         try {
-            $this->createApi($http, $logger)->request(
+            $this->createApi($http, $logger, limiter: $limiter)->request(
                 'POST',
                 '/zones/' . self::ACCOUNT . '/purge_cache?marker=private-query',
                 ['tags' => ['cat_p_42', 'test-token']]
@@ -200,7 +206,8 @@ class CloudflareApiTest extends TestCase
     private function createApi(
         CurlAdapter $client,
         ?LoggerInterface $logger = null,
-        string $token = 'test-token'
+        string $token = 'test-token',
+        ?Limiter $limiter = null
     ): CloudflareApi
     {
         $config = $this->createMock(CacheConfig::class);
@@ -214,7 +221,7 @@ class CloudflareApiTest extends TestCase
             $factory,
             new Json(),
             $logger ?? new NullLogger(),
-            $this->createStub(\SR\Cloudflare\Model\PurgeQueue\Limiter::class)
+            $limiter ?? $this->createStub(Limiter::class)
         );
     }
 }

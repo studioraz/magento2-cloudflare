@@ -46,7 +46,7 @@ Developed and maintained by [Studio Raz](https://studioraz.co.il/) and released 
 - Switch to Cloudflare CDN after a successful deployment and return to a configured Varnish installation after deleting the Worker.
 - See which changes require a manual Worker deployment and check whether the active Worker matches the saved settings.
 - Clear affected pages in the background so store staff can continue working while Cloudflare processes changes.
-- Share one API allowance across Websites and retry failed purges independently for each zone.
+- Share the purge allowance across websites and retry failed purges independently for each zone.
 - Automatic cleanup of 50+ marketing/tracking query parameters (UTM, Facebook, Google Ads, etc.) to improve cache hit rates
 - GraphQL cache support with proper cache key handling
 - Configurable TTL, bypass paths, and debug headers
@@ -163,17 +163,26 @@ In **Default Config**, the **Magento Cache** group shares its values with **Stor
 | Worker Configuration | Hit-For-Pass TTL (seconds) | `120` | Sets how long the Worker remembers that a response cannot be cached. |
 | Worker Configuration | Additional Bypass Paths | Not set | Skips caching inside the Worker for matching paths. Separate paths with commas or line breaks. |
 
-**Purge Configuration** affects how Magento clears cached content. Changes apply without redeploying the Worker.
+*Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Full Page Cache → Purge Configuration*
+
+Changes apply without redeploying the Worker.
 
 | Setting | Default | Description |
 |---|---|---|
 | Purge Batch Size | `100` | Maximum tags or URLs per message, capped at 100. A queued message stays intact if the setting changes. |
-| Purge Requests Per Second | `4` | How quickly the shared purge allowance refills. |
-| Purge Bucket Size | `20` | Maximum accumulated allowance for a burst of purge requests. |
-| Max API Requests per 5 Minutes | `1080` | Rolling limit for every API call from this module, including Admin and deployment calls. |
+| Purge Requests Per Second | `5` | Adds one purge request every 200 ms at the Pro rate. |
+| Purge Bucket Size | `25` | Maximum number of unused purge tokens that can accumulate across all websites. |
 | Max Purge Attempts | `10` | Failed requests allowed per message, including throttling responses, outages and network errors. |
 
-These settings affect all Websites, zones and consumers on this Magento installation. Leave capacity for other applications sharing your Cloudflare account. **Test Credentials** and the preflight check for **Start Deploy** submit a test tag directly to each selected zone. When the allowance runs out, wait for the displayed interval before trying again.
+**Planning a large update**
+
+- [Cloudflare Pro](https://developers.cloudflare.com/cache/how-to/purge-cache/#availability-and-limits) shares one allowance across all Pro zones in an account for tag, hostname, prefix and full purges and their corresponding invalidations. Other plans have separate allowances. Magento uses one bucket for the entire installation. Reduce the rate and burst if other tools purge these zones or a zone has a lower limit.
+- Each request targets one zone and costs one token for [up to 100 tags](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-tags/#cache-tag-limits). The same tags sent to two zones cost two tokens. An empty bucket refills in five seconds without traffic.
+- Each queue sends one request at a time. While tokens remain, it can send the next request as soon as the previous one finishes. Fast responses let the queue briefly exceed 5 requests per second. Slow responses can reduce throughput below that rate.
+- Each purge retry uses another token. Token checks, zone lookups and Worker deployments leave the purge bucket unchanged.
+- Magento limits all module requests, including retries, to 200 per second across all websites. Cloudflare may return HTTP 429 when you reach another [API limit](https://developers.cloudflare.com/fundamentals/api/reference/limits/) or when other clients share your quota or IP address.
+
+**Test Credentials** and the preflight check for **Start Deploy** send a test tag to each selected zone. These requests share the purge bucket with the queues. If Cloudflare returns HTTP 429, Magento pauses both purges and other API calls. Wait for the displayed interval before trying again.
 
 *Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Worker Routes*
 
@@ -266,7 +275,9 @@ All storefront purges use Magento Message Queue. Magento publishes after the out
 3. Magento selects the transport from `queue/default_connection` or the available connection in `app/etc/env.php`. MySQL works on its own. With AMQP the MySQL reader also runs so it can process jobs when RabbitMQ does not confirm publication. Keep the Magento MySQL MQ and AMQP modules installed. An uncertain confirmation can cause an extra purge.
 4. After changing transport or deploying code, run `bin/magento queue:consumers:restart`. Check the next `consumers_runner` run and the reader start messages. Drain RabbitMQ before permanently removing its connection.
 
-An API response of 429 pauses both queues and direct API calls. Waiting for quota costs no attempts. Failed sends retry after 1, 2, 4, 8, 16 and then 30 seconds unless the API provides a retry interval. At the attempt limit the module logs **Failed** and closes that delivery. If both transports fail at publication, the Magento write continues and the module logs a critical error. A process crash between commit and publication can also leave stale content. After correcting the cause, save the item again or refresh the affected cache to create a fresh purge. Until then, a page may stay cached until its TTL expires.
+Waiting for local quota costs no attempts. An HTTP 429 counts as a failed attempt and pauses new requests from both queues and Admin for `Retry-After` (one second if absent). Requests already authorized can finish. The purge bucket restarts empty after the pause. At the Pro rate the first token takes another 200 ms.
+
+Failed sends retry after 1, 2, 4, 8, 16 and then 30 seconds unless the API provides a retry interval. At the attempt limit the module logs **Failed** and closes that delivery. If both transports fail at publication, the Magento write continues and the module logs a critical error. A process crash between commit and publication can also leave stale content. After correcting the cause, save the item again or refresh the affected cache to create a fresh purge. Until then, a page may stay cached until its TTL expires.
 
 ### What triggers a cache purge
 

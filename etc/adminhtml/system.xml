@@ -130,22 +130,15 @@
                            showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                         <label>Purge Requests Per Second</label>
                         <validate>validate-number validate-greater-than-zero</validate>
-                        <comment>Refill the shared purge allowance at this rate. Reduce it when other projects share the account.</comment>
+                        <comment>All Pro zones in one account share 5 purge requests per second. Reduce the rate if other tools also purge them or a zone has a lower limit.</comment>
                         <config_path>srcloudflare/cache/purge_requests_per_second</config_path>
                     </field>
                     <field id="purge_bucket_size" translate="label comment" sortOrder="130" type="text"
                            showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                         <label>Purge Bucket Size</label>
                         <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment>Set the maximum number of purge requests available for a short burst across all websites.</comment>
+                        <comment>Save up to 25 unused purge tokens across all Pro zones. Each queue sends one request at a time. Reduce the burst if other tools share this allowance.</comment>
                         <config_path>srcloudflare/cache/purge_bucket_size</config_path>
-                    </field>
-                    <field id="api_requests_per_five_minutes" translate="label comment" sortOrder="140" type="text"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Max API Requests per 5 Minutes</label>
-                        <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment>Limit all module API calls in any 300 seconds, including retries, credential checks and Worker operations.</comment>
-                        <config_path>srcloudflare/cache/api_requests_per_five_minutes</config_path>
                     </field>
                     <field id="purge_max_attempts" translate="label comment" sortOrder="150" type="text"
                            showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">

@@ -1,5 +1,5 @@
 <!-- Managed by agent: keep guidance consistent with this module's source. -->
-<!-- Last updated: 2026-12-21 -->
+<!-- Last updated: 2026-12-23 -->
 
 # AGENTS.md
 
@@ -27,14 +27,14 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 - `Controller/Adminhtml/Worker` and `Model/Worker`: verify the saved token and zone selection, deploy the Worker, reconcile routes, and remove a confirmed deleted zone from Magento.
 - `Model/CloudflareClient.php`, the cache observers and `Plugin/AfterLocalClean.php` publish through `Model/PurgeQueue/Publisher.php` after the outer commit and successful local cleanup.
 - `etc/communication.xml` and `etc/queue_*.xml` declare dedicated DB and AMQP transports. `CronConsumers` decorates only Magento's consumers runner. Keep the MySQL fallback reader independent of broker availability.
-- `Model/PurgeQueue/Delivery.php` owns the session lock, scoped MySQL recovery and per-message acknowledgements. `Window` groups pending jobs by account, zone and type. Never acknowledge a later change from an in-flight batch.
-- `Model/CloudflareApi.php` reserves shared capacity via `Limiter` before every HTTP call. Keep network I/O out of DB transactions. `studioraz_cloudflare_purge_state` holds only budget and incomplete attempt metadata. Keep jobs exclusively in Magento MQ.
+- `Model/PurgeQueue/Delivery.php` owns the session lock, scoped MySQL recovery and per-message acknowledgements. Each reader sends one request at a time. `Window` groups jobs by account, zone and type. Never acknowledge a later change from an in-flight batch.
+- `Model/CloudflareApi.php` reserves capacity via `Limiter` before each HTTP call, including retries. Keep network I/O outside DB transactions and jobs in Magento MQ. `studioraz_cloudflare_purge_state` stores incomplete attempts and the `api` budget shared across zones, transports and Admin, including HTTP 429 pauses.
+- Test Pro defaults (5/s, 25 tokens, 100 tags per request) in `etc/config.xml` and `CacheConfig`, the 200 ms refill and sustained traffic. Keep only the last second of all API attempts in `recent` (200/s). Only purge requests spend tokens.
 - Review `etc/db_schema.xml` and `etc/db_schema_whitelist.json` together. The former queue table is removed during upgrade. Check for outstanding jobs on the previous version before upgrading.
 - Exercise both transports with isolated zones and a local HTTP stub. Check rollback, fallback, lost confirmations, partial failure, quota exhaustion, process death, retry persistence and final error logging with Debug disabled.
 - `Helper/CloudflareUrlFormatHelper.php` and frontend image plugins: Cloudflare image transformation URLs.
 
 ## Cache Integration Rules
-
 - Keep lookup and storage on the same explicit Cache API key. `MAGENTO_CACHE_NAMESPACE` separates activations through `__fpc`. Managed deployments require the Magento origin readiness header before storing a response.
 - Validate origin responses before storing HTML. Vary changes/deletion must not populate the old context's entry. Preserve origin cookies on MISS/pass and remove them from stored copies/HIT.
 - Origin fetches use `cache: 'no-store'`; require compatibility date 2024-11-11 or later, or `cache_option_enabled`. Do not combine this option with `cf.cacheTtl`.

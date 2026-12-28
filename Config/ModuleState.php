@@ -17,7 +17,7 @@ class ModuleState
      * @param Config $config
      * @param bool|null $forceActive
      */
-    public function __construct(Config $config, bool $forceActive = null)
+    public function __construct(Config $config, ?bool $forceActive = null)
     {
         $this->config = $config;
         $this->forceActive = $forceActive;

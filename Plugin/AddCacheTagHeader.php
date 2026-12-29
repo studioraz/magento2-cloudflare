@@ -12,7 +12,8 @@ use SR\Cloudflare\Config\CacheConfig;
 class AddCacheTagHeader
 {
     public function __construct(
-        private readonly CacheConfig $config
+        private readonly CacheConfig $config,
+        private readonly bool $requirePublicTags = false
     ) {
     }
 
@@ -52,17 +53,22 @@ class AddCacheTagHeader
         if (!$this->config->isCloudflareApplication()) {
             return;
         }
+        $magentoTags = $response->getHeader('X-Magento-Tags');
+        $value = is_object($magentoTags) ? $magentoTags->getFieldValue() : (string) $magentoTags;
+        // GraphQlCache opts in with public headers and resolver tags. Never rely on the Worker's default TTL here.
+        if ($this->requirePublicTags) {
+            $policy = $response->getHeader('Cache-Control');
+            if (trim($value) === ''
+                || !$policy
+                || !preg_match('/(?:^|,)\s*public\s*(?:,|$)/i', $policy->getFieldValue())
+            ) {
+                return;
+            }
+        }
+
         if ($this->config->isPageCacheEnabled()) {
             $response->setHeader('X-SR-Cloudflare-FPC', '1', true);
         }
-
-        $magentoTags = $response->getHeader('X-Magento-Tags');
-
-        if (!$magentoTags) {
-            return;
-        }
-
-        $value = is_object($magentoTags) ? $magentoTags->getFieldValue() : (string) $magentoTags;
 
         if ($value === '') {
             return;

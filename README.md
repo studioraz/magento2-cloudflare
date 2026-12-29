@@ -49,7 +49,7 @@ Developed and maintained by [Studio Raz](https://studioraz.co.il/) and released 
 - Clear affected pages in the background so store staff can continue working while Cloudflare processes changes.
 - Share the purge allowance across websites and retry failed purges independently for each zone.
 - Automatic cleanup of 50+ marketing/tracking query parameters (UTM, Facebook, Google Ads, etc.) to improve cache hit rates
-- GraphQL cache support with proper cache key handling
+- Cache public GraphQL GET responses separately by store, currency and customer context.
 - Configurable TTL, bypass routes, and debug headers
 - After a temporary error or a private response, the Worker can cache the next eligible page immediately.
 
@@ -274,7 +274,9 @@ Existing **Additional Bypass Paths** appear in the same table. Magento converts 
 
 Cloudflare compares the full URL including the query string. Alternate paths such as `/checkout?step=1` may still reach the Worker. It skips caching for account, checkout, search and REST paths. Magento clears the customer vary cookie on logout even when Cloudflare skips the Worker.
 
-GraphQL keeps its request-specific cache rules. POST requests and authenticated GraphQL requests without a Magento cache ID bypass caching. Sitemap filenames and locations vary by store, and `/robots.txt` can be cached when the origin permits it. Add a custom route if either file should skip the Worker.
+The Worker caches GraphQL GET responses when Magento marks them public and supplies cache tags. Store, currency and customer context separate cache entries. If a request includes `X-Magento-Cache-Id`, Magento must return the same ID. Private queries, POST requests and authenticated requests without a cache ID bypass caching. Adding `/graphql` to the bypass routes also disables caching of public GraphQL queries.
+
+Sitemap filenames and locations vary by store, and `/robots.txt` can be cached when the origin permits it. Add a custom route if either file should skip the Worker.
 
 ### Magento home page speed
 

@@ -22,7 +22,7 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 ## File Map
 
 - `CFWorker/FPC-worker.js` handles request normalization, Magento vary context, cacheability and diagnostics. Cache API entries are local to each data center. Magento supplies the public TTL on deployment.
-- `etc/frontend/di.xml` registers `Plugin/AddCacheTagHeader.php` for tag propagation and `Plugin/ClearLogoutVary.php` to expire the vary cookie after PageCache runs on logout.
+- `Plugin/AddCacheTagHeader.php` propagates tags in `etc/frontend/di.xml` and `etc/graphql/di.xml`. Only GraphQL requires a public policy and resolver tags on the final response. Keep `Plugin/ClearLogoutVary.php` after PageCache on storefront logout.
 - `Config/CacheConfig.php` and `etc/adminhtml/system.xml`: FPC settings, purge configuration, and hostname site tags.
 - `Model/Worker/RoutePlanner.php` plans apex and wildcard routes. Include the resolved Admin path in every zone. Use storefront URL settings for customer, checkout and search. Preserve literal custom routes and legacy substring matching.
 - `Model/CloudflareClient.php`, the cache observers and `Plugin/AfterLocalClean.php` publish through `Model/PurgeQueue/Publisher.php` after the outer commit and successful local cleanup.

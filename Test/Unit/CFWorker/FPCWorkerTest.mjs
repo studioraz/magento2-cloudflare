@@ -221,6 +221,46 @@ for (const [status, cacheControl, reason] of [
     });
 }
 
+test('GraphQL isolates stores, currencies, cache IDs and authenticated contexts', async (t) => {
+    const url = 'https://example.com/graphql?query=%7BstoreConfig%7Bstore_code%7D%7D';
+    const base = { Store: 'first', 'Content-Currency': 'USD', 'X-Magento-Cache-Id': 'group-1' };
+    const variants = [
+        base,
+        { ...base, Store: 'second' },
+        { ...base, 'Content-Currency': 'EUR' },
+        { ...base, Authorization: 'Bearer user-a' },
+        { ...base, Authorization: 'Bearer user-a', 'X-Magento-Cache-Id': 'group-2' },
+    ];
+    const stored = new Map();
+    const env = { MAGENTO_CACHE_NAMESPACE: 'active' };
+    t.mock.method(caches.default, 'match', async (key) => stored.get(key.url)?.clone());
+    t.mock.method(caches.default, 'put', async (key, response) => stored.set(key.url, response));
+    const origin = t.mock.method(globalThis, 'fetch', async (request) => new Response(String(stored.size), {
+        headers: {
+            'Cache-Control': 'public, s-maxage=600',
+            'X-SR-Cloudflare-FPC': '1',
+            'X-Magento-Cache-Id': request.headers.get('X-Magento-Cache-Id'),
+        },
+    }));
+
+    for (const status of ['MISS', 'HIT']) {
+        for (const [index, headers] of variants.entries()) {
+            const writes = [];
+            const response = await worker.fetch(new Request(url, { headers }), env, {
+                waitUntil: (write) => writes.push(write),
+            });
+            await Promise.all(writes);
+            assert.equal(response.headers.get('CF-Cache-Status'), status);
+            assert.equal(await response.text(), String(index));
+        }
+    }
+    const sameGroup = new Request(url, { headers: { ...base, Authorization: 'Bearer user-b' } });
+    const shared = await worker.fetch(sameGroup, env, context);
+    assert.equal(shared.headers.get('CF-Cache-Status'), 'HIT');
+    assert.equal(await shared.text(), '3');
+    assert.equal(origin.mock.callCount(), variants.length);
+});
+
 test('a cacheable HEAD miss strips all cookies without populating the GET cache', async (t) => {
     t.mock.method(caches.default, 'match', async () => undefined);
     const origin = sessionResponse();

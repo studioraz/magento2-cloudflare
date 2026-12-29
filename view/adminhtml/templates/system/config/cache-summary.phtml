@@ -1,0 +1,47 @@
+<?php
+/** @var \SR\Cloudflare\Block\Adminhtml\System\Config\CacheSummary $block */
+/** @var \Magento\Framework\Escaper $escaper */
+$summary = $block->getSummary();
+$settingsUrl = $block->getSettingsUrl();
+?>
+<section class="sr-cloudflare-summary" aria-labelledby="sr-cloudflare-summary-title"
+         data-mage-init='{"SR_Cloudflare/js/worker": {}}'
+         data-status-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/status')) ?>">
+    <div class="sr-cloudflare-summary__header">
+        <h2 id="sr-cloudflare-summary-title"><?= $escaper->escapeHtml(__('Full Page Cache')) ?></h2>
+        <span class="sr-cloudflare-summary__scope"><?= $escaper->escapeHtml(__('[GLOBAL]')) ?></span>
+        <?php if ($settingsUrl): ?>
+            <a href="<?= $escaper->escapeUrl($settingsUrl) ?>">
+                <?= $escaper->escapeHtml(__('Open Magento Full Page Cache settings')) ?>
+            </a>
+        <?php endif; ?>
+    </div>
+    <dl class="sr-cloudflare-summary__values">
+        <div>
+            <dt><?= $escaper->escapeHtml(__('Caching Application')) ?></dt>
+            <dd data-role="cache-engine"><?= $escaper->escapeHtml($summary['cacheEngine']) ?></dd>
+        </div>
+        <div>
+            <dt><?= $escaper->escapeHtml(__('TTL for public content')) ?></dt>
+            <dd data-role="cache-ttl"><?= $escaper->escapeHtml(__('%1 seconds', $summary['cacheTtl'])) ?></dd>
+        </div>
+        <div>
+            <dt><?= $escaper->escapeHtml(__('Cloudflare Cache')) ?></dt>
+            <dd role="status">
+                <span class="sr-cloudflare-summary__status" data-role="cache-status"
+                      data-state="<?= $summary['cacheActive'] ? 'active' : 'inactive' ?>">
+                    <?= $escaper->escapeHtml($summary['cacheActive'] ? __('Active') : __('Inactive')) ?>
+                </span>
+            </dd>
+        </div>
+        <div>
+            <dt><?= $escaper->escapeHtml(__('Worker Configuration')) ?></dt>
+            <dd role="status">
+                <span class="sr-cloudflare-summary__status" data-role="configuration-status">
+                    <?= $escaper->escapeHtml(__('Checking…')) ?>
+                </span>
+            </dd>
+        </div>
+    </dl>
+    <p class="sr-cloudflare-summary__hint" data-role="configuration-hint"></p>
+</section>

@@ -44,15 +44,15 @@
             <tab>studioraz</tab>
             <resource>SR_Cloudflare::srcloudflare_settings</resource>
 
-            <group id="cache" translate="label" type="text" sortOrder="10"
+            <group id="summary" translate="label" sortOrder="5"
                    showInDefault="1" showInWebsite="1" showInStore="0">
                 <label>Full Page Cache</label>
+                <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\CacheSummary</frontend_model>
+            </group>
 
-                <field id="current_cache_engine" translate="label" sortOrder="1" type="label"
-                       showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Current Cache Engine</label>
-                    <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\CurrentCacheEngine</frontend_model>
-                </field>
+            <group id="cache" translate="label" type="text" sortOrder="10"
+                   showInDefault="1" showInWebsite="1" showInStore="0">
+                <label>Cloudflare Account and Logging</label>
 
                 <field id="account_id" translate="label comment" sortOrder="25" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0">
@@ -73,14 +73,34 @@
                         The same token is used for deployments, routes, and cache invalidation.]]></comment>
                 </field>
 
-                <field id="worker_name" translate="label comment" sortOrder="32" type="text"
+                <field id="debug" translate="label comment" sortOrder="100" type="select"
+                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                    <label>Debug</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment><![CDATA[Enables module diagnostics in <code>var/log/srcloudflarecache.log</code>. Credentials are excluded.]]></comment>
+                </field>
+            </group>
+
+            <group id="worker" translate="label" type="text" sortOrder="20"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Worker Configuration</label>
+                <attribute type="expanded">1</attribute>
+
+                <field id="name" translate="label comment" sortOrder="10" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Worker Name</label>
                     <comment>Cloudflare name for the shared Worker. Set it before the first deployment.</comment>
-                    <config_path>srcloudflare/worker/name</config_path>
                 </field>
 
-                <field id="worker_management" translate="label comment tooltip" sortOrder="34" type="text"
+                <field id="debug" translate="label comment tooltip" sortOrder="20" type="select"
+                       showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Worker Debug Mode</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
+                    <comment>Adds diagnostic headers to Worker responses for cache troubleshooting.</comment>
+                </field>
+
+                <field id="worker_management" translate="label comment tooltip" sortOrder="30" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Worker Management</label>
                     <tooltip>Changing the selected zones requires a Worker redeployment. Save the configuration, run Test Credentials, then click Start Deploy.</tooltip>
@@ -89,82 +109,9 @@
                     <backend_model>SR\Cloudflare\Model\System\Config\Backend\ZoneSelection</backend_model>
                     <config_path>srcloudflare/cache/zone_selection</config_path>
                 </field>
-
-                <field id="debug" translate="label comment" sortOrder="100" type="select"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                    <label>Debug</label>
-                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                    <comment><![CDATA[Enables module diagnostics in <code>var/log/srcloudflarecache.log</code>. Credentials are excluded.]]></comment>
-                </field>
-
-                <group id="magento_cache" translate="label" type="text" sortOrder="105"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Magento Cache</label>
-                    <attribute type="expanded">1</attribute>
-
-                    <field id="caching_application" extends="system/full_page_cache/caching_application"
-                           translate="label comment" sortOrder="1" showInDefault="1" showInWebsite="0" showInStore="0"
-                           canRestore="1">
-                        <comment>Select the global full-page cache application. Use Start Deploy and Delete Worker to switch Cloudflare CDN on and off.</comment>
-                        <config_path>system/full_page_cache/caching_application</config_path>
-                    </field>
-                    <field id="ttl" extends="system/full_page_cache/ttl"
-                           translate="label comment tooltip" sortOrder="5" showInDefault="1" showInWebsite="0"
-                           showInStore="0" canRestore="1">
-                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
-                        <config_path>system/full_page_cache/ttl</config_path>
-                    </field>
-                </group>
-
-                <group id="purge" translate="label" type="text" sortOrder="110"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Purge Configuration</label>
-                    <field id="purge_batch_size" translate="label comment" sortOrder="110" type="text"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Purge Batch Size</label>
-                        <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment>Group up to 100 tags per zone and request. Smaller batches use more API calls.</comment>
-                        <config_path>srcloudflare/cache/purge_batch_size</config_path>
-                    </field>
-                    <field id="purge_requests_per_second" translate="label comment" sortOrder="120" type="text"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Purge Requests Per Second</label>
-                        <validate>validate-number validate-greater-than-zero</validate>
-                        <comment>All Pro zones in one account share 5 purge requests per second. Reduce the rate if other tools also purge them or a zone has a lower limit.</comment>
-                        <config_path>srcloudflare/cache/purge_requests_per_second</config_path>
-                    </field>
-                    <field id="purge_bucket_size" translate="label comment" sortOrder="130" type="text"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Purge Bucket Size</label>
-                        <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment>Save up to 25 unused purge tokens across all Pro zones. Each queue sends one request at a time. Reduce the burst if other tools share this allowance.</comment>
-                        <config_path>srcloudflare/cache/purge_bucket_size</config_path>
-                    </field>
-                    <field id="purge_max_attempts" translate="label comment" sortOrder="150" type="text"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Max Purge Attempts</label>
-                        <validate>validate-digits validate-greater-than-zero</validate>
-                        <comment>Stop after this many failed API calls per job and log the failure. Waiting for quota does not count.</comment>
-                        <config_path>srcloudflare/cache/purge_max_attempts</config_path>
-                    </field>
-                </group>
-
-                <group id="worker" translate="label" type="text" sortOrder="400"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Worker Configuration</label>
-
-                    <field id="debug" translate="label comment tooltip" sortOrder="10" type="select"
-                           showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
-                        <label>Worker Debug Mode</label>
-                        <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                        <tooltip>Changing this setting requires a Worker redeployment. Save the configuration and click Start Deploy to apply the changes.</tooltip>
-                        <comment>Adds diagnostic headers to Worker responses for cache troubleshooting.</comment>
-                        <config_path>srcloudflare/worker/debug</config_path>
-                    </field>
-                </group>
             </group>
 
-            <group id="worker_routes" translate="label" type="text" sortOrder="20"
+            <group id="worker_routes" translate="label" type="text" sortOrder="30"
                    showInDefault="1" showInWebsite="0" showInStore="0">
                 <label>Worker Routes</label>
 
@@ -182,6 +129,39 @@
                     <comment><![CDATA[Add one path per row for all selected domains and subdomains. Use <code>/feeds</code> for the path and its descendants, <code>/feeds/*</code> for the subtree or <code>/feeds*</code> for any matching prefix. Only a final <code>*</code> is allowed. Save and click Start Deploy to apply additions or removals.]]></comment>
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\AdditionalBypassRoutes</frontend_model>
                     <backend_model>SR\Cloudflare\Model\System\Config\Backend\BypassRoutes</backend_model>
+                </field>
+            </group>
+
+            <group id="purge" translate="label" type="text" sortOrder="40"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Purge Configuration</label>
+                <field id="purge_batch_size" translate="label comment" sortOrder="110" type="text"
+                       showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Purge Batch Size</label>
+                    <validate>validate-digits validate-greater-than-zero</validate>
+                    <comment>Group up to 100 tags per zone and request. Smaller batches use more API calls.</comment>
+                    <config_path>srcloudflare/cache/purge_batch_size</config_path>
+                </field>
+                <field id="purge_requests_per_second" translate="label comment" sortOrder="120" type="text"
+                       showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Purge Requests Per Second</label>
+                    <validate>validate-number validate-greater-than-zero</validate>
+                    <comment>All Pro zones in one account share 5 purge requests per second. Reduce the rate if other tools also purge them or a zone has a lower limit.</comment>
+                    <config_path>srcloudflare/cache/purge_requests_per_second</config_path>
+                </field>
+                <field id="purge_bucket_size" translate="label comment" sortOrder="130" type="text"
+                       showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Purge Bucket Size</label>
+                    <validate>validate-digits validate-greater-than-zero</validate>
+                    <comment>Save up to 25 unused purge tokens across all Pro zones. Each queue sends one request at a time. Reduce the burst if other tools share this allowance.</comment>
+                    <config_path>srcloudflare/cache/purge_bucket_size</config_path>
+                </field>
+                <field id="purge_max_attempts" translate="label comment" sortOrder="150" type="text"
+                       showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Max Purge Attempts</label>
+                    <validate>validate-digits validate-greater-than-zero</validate>
+                    <comment>Stop after this many failed API calls per job and log the failure. Waiting for quota does not count.</comment>
+                    <config_path>srcloudflare/cache/purge_max_attempts</config_path>
                 </field>
             </group>
         </section>

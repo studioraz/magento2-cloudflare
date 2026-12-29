@@ -2,22 +2,20 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
     'use strict';
 
     return function (config, element) {
-        var root = $(element),
+        var summary = $(element),
+            root = summary.closest('form').find('.sr-cloudflare-worker'),
             feedback = root.find('[data-role="feedback"]'),
             table = root.find('[data-role="zones"]'),
             selection = root.find('[data-role="zone-selection"]'),
             selectAll = table.find('[data-role="select-all-zones"]'),
             savedSelection = selection.val(),
             details = root.find('[data-role="deployment-details"]'),
-            configuration = root.find('[data-role="configuration"]'),
             message = root.find('[data-role="deployment-message"]'),
             buttons = root.find('button[data-action]'),
             deleteButton = buttons.filter('[data-action="delete"]'),
             deployButton = buttons.filter('[data-action="deploy"]'),
-            engineStatus = $('#row_srcloudflare_cache_current_cache_engine .control-value'),
-            engineField = $('#srcloudflare_cache_magento_cache_caching_application'),
             account = $('#srcloudflare_cache_account_id'),
-            workerName = $('#srcloudflare_cache_worker_name'),
+            workerName = $('#srcloudflare_worker_name'),
             deleteTarget = {
                 account_id: (account.val() || '').trim().toLowerCase(),
                 worker_name: (workerName.val() || '').trim()
@@ -25,7 +23,6 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             statusRequest,
             canDelete = false,
             canDeploy = false,
-            isCloudflare,
             busy = false,
             credentialsChanged = false;
 
@@ -34,7 +31,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
 
         function request(action, data) {
             return $.ajax({
-                url: root.data(action + '-url'),
+                url: (action === 'status' ? summary : root).data(action + '-url'),
                 method: 'POST',
                 dataType: 'json',
                 data: $.extend({form_key: window.FORM_KEY}, data)
@@ -106,6 +103,9 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
 
         function showConfigurationStatus(state) {
             var labels = {
+                    loading: $t('Checking…'),
+                    not_configured: $t('Not Configured'),
+                    unsaved: $t('Unsaved Changes'),
                     current: $t('Up to Date'),
                     required: $t('Redeployment Required'),
                     incomplete: $t('Deployment Incomplete'),
@@ -114,18 +114,32 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                     not_deployed: $t('Not Deployed')
                 },
                 hints = {
-                    required: $t('Click Start Deploy to apply the saved configuration to the selected zones.'),
+                    not_configured: $t('Save the Cloudflare Account ID and API token in Default Config.'),
+                    unsaved: $t('Save Configuration to check the updated settings.'),
+                    required: $t('In Default Config, go to Worker Configuration → Worker Management. Click Start Deploy to apply saved changes to the selected zones.'),
                     incomplete: $t('The last operation did not finish. Resolve any errors and retry the operation.'),
-                    unverified: $t('Magento cannot confirm that the active version matches the saved settings. Run Start Deploy to synchronize them.')
+                    unverified: $t('Magento cannot confirm that the active Worker version matches the saved settings.')
                 };
 
             if (state === 'current' || state === 'inactive' || state === 'not_deployed') {
                 $('[data-role="sr-cloudflare-redeploy"]').closest('.message-warning').remove();
             }
-            configuration.prop('hidden', !state);
-            configuration.attr('data-state', state || '');
-            configuration.find('[data-role="configuration-status"]').text(labels[state] || '');
-            configuration.find('[data-role="configuration-hint"]').text(hints[state] || '');
+            if (!labels[state]) {
+                state = 'unverified';
+            }
+            summary.find('[data-role="configuration-status"]').attr('data-state', state).text(labels[state]);
+            summary.find('[data-role="configuration-hint"]').text(hints[state] || '');
+        }
+
+        function updateSummary(response) {
+            if (response.cacheEngine) {
+                summary.find('[data-role="cache-engine"]').text(response.cacheEngine);
+                summary.find('[data-role="cache-ttl"]').text($t('%1 seconds').replace('%1', response.cacheTtl));
+                summary.find('[data-role="cache-status"]')
+                    .attr('data-state', response.cacheActive ? 'active' : 'inactive')
+                    .text(response.cacheActive ? $t('Active') : $t('Inactive'));
+            }
+            showConfigurationStatus(response.configurationStatus);
         }
 
         function refreshDeployment() {
@@ -136,29 +150,22 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             canDeploy = false;
             updateButtons();
             details.prop('hidden', true);
-            showConfigurationStatus();
+            showConfigurationStatus('loading');
             message.text($t('Loading deployment status…'));
             statusRequest = request('status').done(function (response) {
                 var deployment = response.deployment,
                     versions;
 
+                updateSummary(response);
+                if (!root.length) {
+                    return;
+                }
                 canDelete = response.canDelete === true && !!deleteTarget.account_id && !!deleteTarget.worker_name;
                 canDeploy = response.canDeploy === true;
-                if (response.cacheEngine) {
-                    engineStatus.text(response.cacheEngine);
-                    if (isCloudflare !== undefined && response.isCloudflare !== isCloudflare) {
-                        if (response.isCloudflare && !engineField.find('option[value="3"]').length) {
-                            engineField.append($('<option>').val('3').text($t('Cloudflare CDN')));
-                        }
-                        engineField.val(response.isCloudflare ? '3' : '2').prop('disabled', true);
-                    }
-                    isCloudflare = response.isCloudflare;
-                }
                 updateButtons();
                 if (response.zones) {
                     showZones(response.zones, response.unavailableZoneIds || []);
                 }
-                showConfigurationStatus(response.configurationStatus);
                 if (response.error || !deployment) {
                     message.text(response.error || $t('Worker has not been deployed yet.'));
                     return;
@@ -187,6 +194,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                 details.prop('hidden', false);
             }).fail(function (xhr, state) {
                 if (state !== 'abort') {
+                    showConfigurationStatus('unverified');
                     message.text($t('Could not load deployment status from Cloudflare.'));
                 }
             });
@@ -201,11 +209,13 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             table.prop('hidden', true);
             details.prop('hidden', true);
             message.empty();
-            showConfigurationStatus();
+            showConfigurationStatus('unsaved');
             feedback.text($t('Save Configuration to use the updated settings.'));
         });
 
         function runAction(action, data) {
+            var refresh = action !== 'verify' || statusRequest.state() === 'pending';
+
             if (busy) {
                 return;
             }
@@ -258,7 +268,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                 feedback.text($t('The Cloudflare operation could not be completed.'));
             }).always(function () {
                 busy = false;
-                if ((action === 'deploy' || action === 'delete' || action === 'forget') && !credentialsChanged) {
+                if (refresh && !credentialsChanged) {
                     refreshDeployment();
                 } else {
                     updateButtons();
@@ -296,7 +306,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                     + $t('Manually configured routes will also stop invoking this Worker. If Magento uses Cloudflare CDN, it will switch to Varnish.'),
                 actions: {
                     confirm: function () {
-                    runAction('delete', deleteTarget);
+                        runAction('delete', deleteTarget);
                     }
                 }
             });

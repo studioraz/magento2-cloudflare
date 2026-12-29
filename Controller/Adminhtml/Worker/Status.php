@@ -38,18 +38,20 @@ class Status extends Action implements HttpPostActionInterface
     public function execute(): Json
     {
         $result = $this->jsonFactory->create();
+        $data = $this->cacheEngine->getSummary();
         if ($this->config->getAccountId() === '' || !$this->config->getApiToken()) {
-            return $result->setData(['error' => (string) __('Save the Cloudflare Account ID and API token first.')]);
+            return $result->setData($data + [
+                'configurationStatus' => 'not_configured',
+                'error' => (string) __('Save the Cloudflare Account ID and API token first.'),
+            ]);
         }
 
         $zones = $this->zones->getSavedZones();
-        $data = [
+        $data += [
             'zones' => $zones,
             'unavailableZoneIds' => $zones === null ? [] : $this->zones->getUnavailableZoneIds($zones),
             'canDelete' => $this->deleteWorker->canDelete(),
             'canDeploy' => $this->deployWorker->canDeploy(),
-            'cacheEngine' => $this->cacheEngine->getLabel(),
-            'isCloudflare' => $this->config->isCloudflareApplication(),
         ];
         try {
             $data['deployment'] = $this->api->getActiveDeployment();

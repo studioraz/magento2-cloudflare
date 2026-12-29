@@ -37,10 +37,24 @@ class CacheEngine
     ) {
     }
 
-    public function getLabel(): string
+    /**
+     * Magento's global cache state is independent of the Worker deployment lookup.
+     *
+     * @return array{cacheEngine: string, isCloudflare: bool, cacheActive: bool, cacheTtl: int}
+     */
+    public function getSummary(): array
     {
-        $engine = $this->application->toArray()[$this->pageCacheConfig->getType()] ?? __('Unknown');
-        return (string) ($this->pageCacheConfig->isEnabled() ? $engine : __('%1 (Magento FPC disabled)', $engine));
+        $type = $this->pageCacheConfig->getType();
+        $enabled = $this->pageCacheConfig->isEnabled();
+        $engine = $this->application->toArray()[$type] ?? __('Unknown');
+        $isCloudflare = $type === CacheConfig::CLOUDFLARE;
+
+        return [
+            'cacheEngine' => (string) ($enabled ? $engine : __('%1 (Magento FPC disabled)', $engine)),
+            'isCloudflare' => $isCloudflare,
+            'cacheActive' => $isCloudflare && $enabled,
+            'cacheTtl' => (int) $this->pageCacheConfig->getTtl(),
+        ];
     }
 
     public function isAllowed(): bool

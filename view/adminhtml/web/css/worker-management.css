@@ -1,3 +1,104 @@
+.sr-cloudflare-summary {
+    background: #f8f8f8;
+    border: 1px solid #d6d6d6;
+    container-type: inline-size;
+    font-size: 1.4rem;
+    margin-bottom: 2rem;
+    padding: 2rem 2.4rem;
+}
+
+.sr-cloudflare-summary__header {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+}
+
+.sr-cloudflare-summary__header h2 {
+    font-size: 1.8rem;
+    font-weight: 600;
+    margin: 0;
+}
+
+.sr-cloudflare-summary__scope {
+    color: #666;
+    font-size: 1.2rem;
+}
+
+.sr-cloudflare-summary__header a {
+    margin-inline-start: auto;
+}
+
+.sr-cloudflare-summary__values {
+    display: grid;
+    gap: 1.6rem;
+    grid-template-columns: 1.15fr 1fr 0.85fr 1.25fr;
+    margin: 1.8rem 0 0;
+}
+
+.sr-cloudflare-summary__values dt {
+    color: #555;
+    font-weight: 400;
+}
+
+/* Magento's accordion hides all dd elements until their panels are expanded. */
+.sr-cloudflare-summary .sr-cloudflare-summary__values dd {
+    display: block;
+    font-weight: 600;
+    line-height: 2.6rem;
+    margin: 0.4rem 0 0;
+}
+
+.sr-cloudflare-summary__status {
+    background: #e5e5e5;
+    border-radius: 0.3rem;
+    color: #404040;
+    display: inline-block;
+    padding-inline: 0.9rem;
+}
+
+.sr-cloudflare-summary__status:is([data-state="active"], [data-state="current"]) {
+    background: #dcf2e3;
+    color: #186030;
+}
+
+.sr-cloudflare-summary__status:is([data-state="required"], [data-state="unverified"], [data-state="unsaved"]) {
+    background: #ffedc8;
+    color: #814900;
+}
+
+.sr-cloudflare-summary__status[data-state="incomplete"] {
+    background: #fce4e4;
+    color: #a8202b;
+}
+
+.sr-cloudflare-summary__hint {
+    border-top: 1px solid #d6d6d6;
+    margin: 1.6rem 0 0;
+    padding-top: 1.2rem;
+}
+
+.sr-cloudflare-summary__hint:empty {
+    display: none;
+}
+
+@container (max-width: 760px) {
+    .sr-cloudflare-summary__values {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .sr-cloudflare-summary__header a {
+        margin-inline-start: 0;
+        width: 100%;
+    }
+}
+
+@container (max-width: 430px) {
+    .sr-cloudflare-summary__values {
+        grid-template-columns: 1fr;
+    }
+}
+
 .sr-cloudflare-worker {
     display: grid;
     font-size: 1.4rem;
@@ -77,34 +178,12 @@
     margin-block-start: 0.6rem;
 }
 
-.sr-cloudflare-worker__configuration:not([hidden]),
 .sr-cloudflare-worker__deployment-details:not([hidden]) {
     align-items: center;
     display: grid;
     gap: 0.8rem 1.6rem;
     grid-template-columns: max-content minmax(0, 1fr);
     margin: 0.8rem 0 0;
-}
-
-.sr-cloudflare-worker__configuration [data-role="configuration-hint"] {
-    grid-column: 1 / -1;
-}
-
-.sr-cloudflare-worker__configuration [data-role="configuration-hint"]:empty {
-    display: none;
-}
-
-.sr-cloudflare-worker__configuration[data-state="current"] strong {
-    color: #196b30;
-}
-
-.sr-cloudflare-worker__configuration[data-state="required"] strong,
-.sr-cloudflare-worker__configuration[data-state="unverified"] strong {
-    color: #945400;
-}
-
-.sr-cloudflare-worker__configuration[data-state="incomplete"] strong {
-    color: #b4232d;
 }
 
 .sr-cloudflare-worker__deployment-value {
@@ -121,8 +200,7 @@
 }
 
 /* Restore Magento's 40px tooltip gutter. The inline form leaves only 20px for a 28px offset. */
-#row_srcloudflare_cache_magento_cache_ttl > .value.with-tooltip,
-#srcloudflare_cache_worker .value.with-tooltip,
+#row_srcloudflare_worker_debug > .value.with-tooltip,
 #row_srcloudflare_worker_routes_bypass_paths > .value.with-tooltip,
 #row_system_full_page_cache_ttl > .value.with-tooltip {
     padding-right: 40px;

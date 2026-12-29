@@ -24,6 +24,52 @@ use SR\Cloudflare\Model\Worker\CacheEngine;
 
 class CacheEngineTest extends TestCase
 {
+    #[DataProvider('cacheStates')]
+    public function testSummaryReflectsGlobalMagentoSettings(
+        int $type,
+        bool $enabled,
+        string $ttl,
+        string $label,
+        bool $active
+    ): void {
+        $pageCache = $this->createStub(PageCacheConfig::class);
+        $pageCache->method('getType')->willReturn($type);
+        $pageCache->method('isEnabled')->willReturn($enabled);
+        $pageCache->method('getTtl')->willReturn($ttl);
+        $application = $this->createStub(Application::class);
+        $application->method('toArray')->willReturn([
+            PageCacheConfig::BUILT_IN => __('Built-in Cache'),
+            PageCacheConfig::VARNISH => __('Varnish Cache (Recommended)'),
+            CacheConfig::CLOUDFLARE => __('Cloudflare CDN'),
+        ]);
+        $service = new CacheEngine(
+            $this->createStub(AuthorizationInterface::class),
+            $this->createStub(ConfigFilePool::class),
+            $this->createStub(Filesystem::class),
+            $this->createStub(Writer::class),
+            $this->createStub(ReinitableConfigInterface::class),
+            $pageCache,
+            $application,
+            $this->createStub(ChangeDetector::class),
+            $this->createStub(Hash::class)
+        );
+
+        $summary = $service->getSummary();
+        self::assertSame($label, $summary['cacheEngine']);
+        self::assertSame($active, $summary['cacheActive']);
+        self::assertSame((int) $ttl, $summary['cacheTtl']);
+    }
+
+    public static function cacheStates(): array
+    {
+        return [
+            'Cloudflare' => [CacheConfig::CLOUDFLARE, true, '3600', 'Cloudflare CDN', true],
+            'FPC disabled' => [CacheConfig::CLOUDFLARE, false, '0', 'Cloudflare CDN (Magento FPC disabled)', false],
+            'other application' => [PageCacheConfig::VARNISH, true, '600', 'Varnish Cache (Recommended)', false],
+            'built-in' => [PageCacheConfig::BUILT_IN, true, '86400', 'Built-in Cache', false],
+        ];
+    }
+
     #[DataProvider('transitions')]
     public function testSynchronizesOnlyTheSystemConfigurationAfterWritingTheFpcKey(
         bool $activate,

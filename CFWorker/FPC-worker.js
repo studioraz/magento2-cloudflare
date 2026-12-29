@@ -24,7 +24,7 @@ const FILTER_GET = [
     'fbclid', 'fb_ad', 'fb_adid', 'fb_adset', 'fb_campaign', 'fb_adsetid',
     'fb_campaignid', 'utm_id', 'utm_source', 'utm_term', 'utm_medium',
     'utm_cam', 'utm_campaign', 'utm_content', 'utm_creative', 'utm_adcontent',
-    'utm_adgroupid', 'matchtype', 'addisttype', 'adposition', 'gad_source',
+    'utm_adgroupid', 'matchtype', 'addisttype', 'adposition', 'gad_source', 'gad_campaignid',
     'wbraid', 'gbraid', 'gclid', 'gclsrc', 'dclid', 'msclkid', 'srsltid',
     'epik', '_hsenc', '_hsmi', '__hstc', 'affiliate_code', 'referring_service',
     'hsa_cam', 'hsa_acc', 'hsa_grp', 'hsa_ad', 'hsa_src', 'hsa_net', 'hsa_ver',

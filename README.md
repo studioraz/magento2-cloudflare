@@ -236,7 +236,7 @@ Magento supplies these bindings during deployment:
 | `DEFAULT_TTL` | Number | Fallback TTL for cacheable responses, taken from Magento's global **Full Page Cache > TTL for public content** (`system/full_page_cache/ttl`). |
 | `BYPASS_PATHS` | String | Present only for older exclusions that still require substring matching. Manage them under **Additional Bypass Routes**. |
 
-The Worker strips 50+ common marketing and tracking query parameters to improve cache hit rates. See the `FILTER_GET` constant in `CFWorker/FPC-worker.js` for the complete list.
+The Worker ignores over 50 marketing parameters, including `gad_campaignid`, when looking up a page and forwarding the request to Magento. Shoppers keep the campaign URL in their browser and receive the same cached page as visitors using the original link.
 
 ### Worker Routes
 

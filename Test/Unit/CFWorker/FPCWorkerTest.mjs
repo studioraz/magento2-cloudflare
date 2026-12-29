@@ -221,6 +221,27 @@ for (const [status, cacheControl, reason] of [
     });
 }
 
+test('gad_campaignid shares the organic cache key and leaves storefront filters intact', async (t) => {
+    const url = 'https://example.com/category/?color=blue&xgad_campaignid=keep';
+    const campaign = new Request(url + '&gad_campaignid=123&gad_campaignid=456');
+    const stored = new Map();
+    t.mock.method(caches.default, 'match', async (key) => stored.get(key.url)?.clone());
+    t.mock.method(caches.default, 'put', async (key, response) => stored.set(key.url, response));
+    const origin = t.mock.method(globalThis, 'fetch', async (incoming) => {
+        assert.equal(incoming.url, url);
+        return new Response('category', { headers: { 'Cache-Control': 'public, max-age=60' } });
+    });
+
+    const writes = [];
+    const first = await worker.fetch(campaign, {}, { waitUntil: (write) => writes.push(write) });
+    await Promise.all(writes);
+    assert.equal(first.headers.get('CF-Cache-Status'), 'MISS');
+
+    const organic = await worker.fetch(new Request(url), {}, context);
+    assert.equal(organic.headers.get('CF-Cache-Status'), 'HIT');
+    assert.equal(origin.mock.callCount(), 1);
+});
+
 test('a cached 204 from an older deployment is ignored and replaced with the page', async (t) => {
     const request = new Request('https://example.com/product.html');
     let stored = new Response(null, { status: 204 });

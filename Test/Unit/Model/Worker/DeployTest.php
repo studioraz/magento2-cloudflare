@@ -35,28 +35,36 @@ class DeployTest extends TestCase
         $workerPath = '/accounts/test/workers/scripts/magento-fpc';
         $availableZones = ['zone-a' => 'example.com', 'zone-b' => 'example.org'];
         $routes = [];
-        $uploads = 0;
+        $uploads = [];
+        $settingsReads = 0;
+        $observability = null;
         $api = $this->createMock(CloudflareApi::class);
         $api->method('workerPath')->willReturn($workerPath);
         $api->method('getZones')->willReturn($availableZones);
-        if ($expectedZones === []) {
-            $api->expects(self::never())->method('request');
-        }
-        $api->method('request')->willReturnCallback(
+        $requests = $api->expects($expectedZones === [] ? self::never() : self::atLeastOnce())->method('request');
+        $requests->willReturnCallback(
             static function (string $method, string $path, ?array $body, bool $multipart) use (
                 $workerPath,
                 $expectedZones,
+                &$settingsReads,
+                &$observability,
                 &$routes,
                 &$uploads
             ): array {
                 if ($path === $workerPath . '/settings') {
-                    throw new CloudflareApiException(__('Worker not found.'), 404);
+                    self::assertSame('GET', $method);
+                    $settingsReads++;
+                    if ($observability === null) {
+                        throw new CloudflareApiException(__('Worker not found.'), 404);
+                    }
+                    return ['result' => ['observability' => $observability, 'bindings' => [], 'tags' => ['external']]];
                 }
                 if ($path === $workerPath) {
                     self::assertSame('PUT', $method);
                     self::assertTrue($multipart);
                     self::assertArrayHasKey('FPC-worker.js', $body);
                     $metadata = json_decode($body['metadata']->data, true, 512, JSON_THROW_ON_ERROR);
+                    self::assertArrayNotHasKey('tags', $metadata);
                     $bindings = array_column($metadata['bindings'], 'text', 'name');
                     self::assertSame('/runtime-only', $bindings['BYPASS_PATHS']);
                     self::assertArrayNotHasKey('ADMIN_PATH', $bindings);
@@ -69,7 +77,7 @@ class DeployTest extends TestCase
                             }
                         }
                     }
-                    $uploads++;
+                    $uploads[] = $metadata['observability'];
                     return [];
                 }
                 if ($path === $workerPath . '/subdomain') {
@@ -100,7 +108,7 @@ class DeployTest extends TestCase
             }
         );
 
-        $config = $this->createMock(CacheConfig::class);
+        $config = $this->createStub(CacheConfig::class);
         $config->method('getAccountId')->willReturn('test');
         $config->method('getWorkerName')->willReturn('magento-fpc');
         $config->method('getSelectedZoneIds')->willReturn($selection);
@@ -121,15 +129,33 @@ class DeployTest extends TestCase
         $result = $deploy->execute();
         self::assertSame($availableZones, $result['zones']);
         self::assertSame(array_values($expectedZones), array_keys($result['results']));
-        self::assertSame(1, $uploads);
+        self::assertCount(1, $uploads);
+        self::assertSame([
+            'enabled' => true,
+            'logs' => ['enabled' => true, 'head_sampling_rate' => 1, 'invocation_logs' => true, 'persist' => true],
+            'traces' => ['enabled' => false, 'head_sampling_rate' => 1, 'persist' => true],
+            'issues' => ['enabled' => true],
+            'redact_query_string' => false,
+        ], $uploads[0]);
         $firstRoutes = $routes;
         $hash = $state['configuration_hash'];
         self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $hash);
         self::assertSame(['version'], $state['deployed_versions']);
         self::assertArrayNotHasKey('deployment_incomplete', $state);
+        // The dashboard can enable Logs and Issues while leaving the top-level flag off.
+        $observability = [
+            'enabled' => false,
+            'head_sampling_rate' => 1,
+            'redact_query_string' => false,
+            'logs' => ['enabled' => true, 'head_sampling_rate' => 1, 'persist' => true, 'invocation_logs' => true],
+            'traces' => ['enabled' => false, 'persist' => true, 'head_sampling_rate' => 1],
+            'issues' => ['enabled' => true],
+        ];
         $deploy->execute();
+        self::assertSame($observability, $uploads[1]);
+        self::assertArrayNotHasKey('observability', $state);
         self::assertSame($hash, $state['configuration_hash']);
-        self::assertSame(2, $uploads);
+        self::assertCount(2, $uploads);
         self::assertSame($firstRoutes, $routes);
         self::assertArrayNotHasKey('script', $routes['/zones/zone-a/workers/routes']['example.com/shop/control-panel*']);
         foreach ($expectedZones as $id => $domain) {
@@ -142,7 +168,21 @@ class DeployTest extends TestCase
             }
         }
 
+        $observability = [
+            'enabled' => false,
+            'redact_query_string' => true,
+            'logs' => ['enabled' => false, 'invocation_logs' => false, 'head_sampling_rate' => 0],
+            'issues' => ['enabled' => false],
+            'traces' => [
+                'enabled' => true,
+                'head_sampling_rate' => 0.25,
+                'persist' => false,
+                'destinations' => ['otel'],
+            ],
+        ];
         $deploy->execute();
+        self::assertSame($observability, $uploads[2]);
+        self::assertSame(3, $settingsReads);
         self::assertNotSame($hash, $state['configuration_hash']);
         foreach ($expectedZones as $id => $domain) {
             $zoneRoutes = $routes['/zones/' . $id . '/workers/routes'];
@@ -165,14 +205,66 @@ class DeployTest extends TestCase
         ];
     }
 
+    #[DataProvider('unavailableSettings')]
+    public function testStopsBeforeChangingRoutesWhenWorkerSettingsAreUnsafe(
+        bool $managed,
+        ?array $response,
+        string $expectedMessage
+    ): void {
+        $workerPath = '/accounts/test/workers/scripts/magento-fpc';
+        $state = $managed ? ['worker' => 'magento-fpc', 'routes' => [], 'configuration_hash' => 'previous'] : [];
+        $before = $state;
+        $config = $this->createStub(CacheConfig::class);
+        $config->method('getWorkerName')->willReturn('magento-fpc');
+        $api = $this->createMock(CloudflareApi::class);
+        $api->method('workerPath')->willReturn($workerPath);
+        $api->method('getZones')->willReturn(['zone-a' => 'example.com']);
+        $request = $api->expects(self::once())->method('request')->with('GET', $workerPath . '/settings');
+        if ($response === null) {
+            $request->willThrowException(new CloudflareApiException(__('Settings access denied.'), 403));
+        } else {
+            $request->willReturn($response);
+        }
+        $credentials = $this->createMock(Credentials::class);
+        $credentials->method('canDeploy')->willReturn(true);
+        $credentials->expects(self::never())->method('checkPurge');
+        $engine = $this->createMock(CacheEngine::class);
+        $engine->expects(self::never())->method('enableCloudflare');
+
+        $this->expectException(LocalizedException::class);
+        $this->expectExceptionMessage($expectedMessage);
+        try {
+            $this->createDeployment($api, $config, $state, $credentials, $engine)->execute();
+        } finally {
+            self::assertSame($before, $state);
+        }
+    }
+
+    public static function unavailableSettings(): array
+    {
+        return [
+            'permission denied' => [true, null, 'Settings access denied.'],
+            'missing observability' => [true, ['result' => ['bindings' => []]], 'observability settings'],
+            'invalid flag' => [
+                true,
+                ['result' => ['observability' => ['enabled' => 'false']]],
+                'observability settings',
+            ],
+            'name collision' => [false, ['result' => ['observability' => ['enabled' => true]]], 'already exists'],
+        ];
+    }
+
     public function testStopsBeforeWritingIfAZoneWouldExceedItsRouteLimit(): void
     {
         $api = $this->createMock(CloudflareApi::class);
         $api->method('workerPath')->willReturn('/accounts/test/workers/scripts/magento-fpc');
         $api->method('getZones')->willReturn(['zone-a' => 'example.com', 'zone-b' => 'example.org']);
-        $api->expects(self::exactly(2))->method('request')->willReturnCallback(
+        $api->expects(self::exactly(3))->method('request')->willReturnCallback(
             static function (string $method, string $path): array {
                 self::assertSame('GET', $method);
+                if (str_ends_with($path, '/settings')) {
+                    return ['result' => ['observability' => ['enabled' => false]]];
+                }
                 if ($path === '/zones/zone-a/workers/routes') {
                     return ['result' => []];
                 }
@@ -278,8 +370,14 @@ class DeployTest extends TestCase
                 $selectedPath,
                 &$routes,
                 &$uploads,
-                &$failDelete
+                &$failDelete,
+                $cleanupOnly
             ): array {
+                if ($path === $workerPath . '/settings') {
+                    self::assertFalse($cleanupOnly);
+                    self::assertSame('GET', $method);
+                    return ['result' => ['observability' => ['enabled' => false]]];
+                }
                 if ($method === 'GET') {
                     self::assertContains($path, [$selectedPath, $excludedPath]);
                     return ['result' => $path === $excludedPath ? array_values($routes) : []];
@@ -300,6 +398,7 @@ class DeployTest extends TestCase
                     self::assertArrayNotHasKey('worker-route', $routes);
                     self::assertArrayNotHasKey('bypass-route', $routes);
                     $metadata = json_decode($body['metadata']->data, true, 512, JSON_THROW_ON_ERROR);
+                    self::assertSame(['enabled' => false], $metadata['observability']);
                     $bindings = array_column($metadata['bindings'], 'text', 'name');
                     self::assertArrayNotHasKey('BYPASS_PATHS', $bindings);
                     $uploads++;
@@ -502,13 +601,13 @@ class DeployTest extends TestCase
         ?Credentials $credentials = null,
         ?CacheEngine $cacheEngine = null
     ): Deploy {
-        $url = $this->createMock(UrlInterface::class);
+        $url = $this->createStub(UrlInterface::class);
         $url->method('getUrl')->willReturn('https://example.com/shop/control-panel/srcloudflare/worker/deploy/');
         $scope = $this->createStub(ScopeConfigInterface::class);
         $scope->method('isSetFlag')->willReturnCallback(static fn(string $path): bool => $path === 'web/seo/use_rewrites');
-        $lock = $this->createMock(LockManagerInterface::class);
+        $lock = $this->createStub(LockManagerInterface::class);
         $lock->method('lock')->willReturn(true);
-        $flags = $this->createMock(FlagManager::class);
+        $flags = $this->createStub(FlagManager::class);
         $flags->method('getFlagData')->willReturnCallback(static function () use (&$state): array {
             return $state;
         });
@@ -519,7 +618,7 @@ class DeployTest extends TestCase
             return true;
         });
         if ($credentials === null) {
-            $credentials = $this->createMock(Credentials::class);
+            $credentials = $this->createStub(Credentials::class);
             $credentials->method('canDeploy')->willReturn(true);
         }
         $api->method('getActiveDeployment')->willReturn(['versions' => ['version'], 'deployedAt' => '2026-01-01']);
@@ -533,7 +632,7 @@ class DeployTest extends TestCase
                 new AdminLocation(
                     $url,
                     $scope,
-                    $this->createMock(StoreManagerInterface::class)
+                    $this->createStub(StoreManagerInterface::class)
                 ),
                 new RoutePlanner(),
                 new Json()
@@ -543,7 +642,7 @@ class DeployTest extends TestCase
             $flags,
             new Json(),
             $credentials,
-            $cacheEngine ?? $this->createMock(CacheEngine::class)
+            $cacheEngine ?? $this->createStub(CacheEngine::class)
         );
     }
 }

@@ -15,6 +15,23 @@ use SR\Cloudflare\Model\ZoneDirectory;
 
 class Deploy
 {
+    private const DEFAULT_OBSERVABILITY = [
+        'enabled' => true,
+        'logs' => [
+            'enabled' => true,
+            'head_sampling_rate' => 1,
+            'invocation_logs' => true,
+            'persist' => true,
+        ],
+        'traces' => [
+            'enabled' => false,
+            'head_sampling_rate' => 1,
+            'persist' => true,
+        ],
+        'issues' => ['enabled' => true],
+        'redact_query_string' => false,
+    ];
+
     public function __construct(
         private readonly CloudflareApi $api,
         private readonly ZoneDirectory $directory,
@@ -90,11 +107,13 @@ class Deploy
         if ($state && $state['worker'] !== $worker) {
             throw new LocalizedException(__('This account is already managed with Worker "%1".', $state['worker']));
         }
-        if ($state === [] && $this->workerExists($workerPath)) {
-            throw new LocalizedException(__('Worker "%1" already exists. Choose a name for a new managed Worker.', $worker));
+        $deployment = null;
+        if ($zones !== []) {
+            $observability = $this->getUploadObservability($workerPath, $state !== []);
+            $deployment = $this->configuration->build($zones);
+            $deployment['observability'] = $observability;
         }
 
-        $deployment = $zones === [] ? null : $this->configuration->build($zones);
         $plans = $deployment['plans'] ?? [];
         $existing = [];
         foreach ($zones as $id => $domain) {
@@ -293,6 +312,7 @@ class Deploy
         $metadata = $this->json->serialize([
             'main_module' => $module,
             'compatibility_date' => DeploymentConfiguration::COMPATIBILITY_DATE,
+            'observability' => $deployment['observability'],
             'bindings' => array_map(
                 static fn(string $name, string $text): array => ['type' => 'plain_text', 'name' => $name, 'text' => $text],
                 array_keys($variables),
@@ -306,17 +326,31 @@ class Deploy
         $this->api->request('POST', $workerPath . '/subdomain', ['enabled' => false, 'previews_enabled' => false]);
     }
 
-    private function workerExists(string $workerPath): bool
+    private function getUploadObservability(string $workerPath, bool $managed): array
     {
         try {
-            $this->api->request('GET', $workerPath . '/settings');
-            return true;
+            $response = $this->api->request('GET', $workerPath . '/settings');
         } catch (CloudflareApiException $exception) {
             if ($exception->getCode() === 404) {
-                return false;
+                return self::DEFAULT_OBSERVABILITY;
             }
             throw $exception;
         }
+
+        if (!$managed) {
+            throw new LocalizedException(__(
+                'Worker "%1" already exists. Choose a name for a new managed Worker.',
+                $this->config->getWorkerName()
+            ));
+        }
+
+        // Uploading without observability can reset dashboard settings. Keep nested overrides intact.
+        $observability = $response['result']['observability'] ?? null;
+        if (!is_bool($observability['enabled'] ?? null)) {
+            throw new CloudflareApiException(__('Cloudflare did not return valid Worker observability settings.'));
+        }
+
+        return $observability;
     }
 
     private function checkConflicts(string $domain, array $plan, array $existing, array $owned): void

@@ -19,6 +19,7 @@
 6. [How It Works](#how-it-works)
 7. [Deploying the Cloudflare Worker](#deploying-the-cloudflare-worker)
     - [Deployment Steps](#deployment-steps)
+    - [Worker logs and issues](#worker-logs-and-issues)
     - [Applying saved Worker changes](#applying-saved-worker-changes)
     - [Worker Environment Variables](#worker-environment-variables)
     - [Worker Routes](#worker-routes)
@@ -207,6 +208,14 @@ The module includes a Cloudflare Worker script (`CFWorker/FPC-worker.js`) that m
 2. In **Worker Configuration → Worker Management**, click **Test Credentials** to verify access and inspect the zones. To deploy to a subset, save the selection and run the test again.
 3. Choose whether to enable **Worker Debug Mode**, add any extra exclusions under **Worker Routes**, and save the configuration.
 4. Click **Start Deploy** to configure the Worker and activate Cloudflare CDN. Check the result for each zone and review the active version and current cache engine.
+
+### Worker logs and issues
+
+When Magento creates a Worker, it enables [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) and [Issues](https://developers.cloudflare.com/workers/observability/issues/). Cloudflare stores invocation logs with 100% sampling. Tracing is disabled by default. **Request URLs in logs include query parameters**, which can contain sensitive values. Review log access and sampling in Cloudflare, especially on high-traffic stores.
+
+In Cloudflare, open **Workers & Pages**, select the Worker and go to **Settings → Observability**. To change the percentage of requests logged, edit **Logs %** in the **Sampling** row below **Logpush**. These settings are independent of **Worker Debug Mode** in Magento.
+
+Before each subsequent upload, Magento reads the current observability settings and sends them back unchanged, including any features you turned off. If Magento cannot read those settings, deployment stops before it changes routes or uploads the Worker. Check Cloudflare API access and retry **Start Deploy**.
 
 ### Applying saved Worker changes
 

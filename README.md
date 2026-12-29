@@ -140,6 +140,8 @@ The **Full Page Cache** summary shows the same global values in **Default Config
 
 **Cloudflare Cache** is **Active** when Magento uses Cloudflare CDN and Full Page Cache is enabled in Cache Management. It is **Inactive** when another application is selected or Full Page Cache is disabled. **Worker Configuration** separately compares the saved settings with the deployed Worker. For example, after a TTL change the cache can stay **Active** while the Worker shows **Redeployment Required**. [Apply saved Worker changes](#applying-saved-worker-changes) to update it.
 
+The **Active deployment** section shows the deployment time and version. Click **Copy Version ID** to copy the full ID. In **Default Config**, the **Full Page Cache** summary also contains **Test Credentials**, **Start Deploy** and **Delete Worker**. At Website scope the summary is read-only.
+
 Use **Default Config** for credentials, the Worker, routes and purge settings. **Debug** also supports Website scope.
 
 | Group | Setting | Default | Description |
@@ -150,7 +152,7 @@ Use **Default Config** for credentials, the Worker, routes and purge settings. *
 | Worker Configuration | Worker Name | `magento-fpc` | Name of the shared Worker. Choose it before the first deployment. |
 | Worker Configuration | Worker Debug Mode | No | Adds diagnostic headers to Worker responses. |
 | Worker Configuration | Enable caching of 404 responses | Yes | Cache public storefront Page Not Found responses for the global **TTL for public content**. Select **No** to skip both previously cached and new 404s after deployment. |
-| Worker Configuration | Worker Management | All accessible zones | Lists zones discovered with the saved credentials and provides the deployment controls. |
+| Worker Configuration | Worker Zones | All accessible zones | Select which zones the shared Worker serves. |
 
 **Test Credentials** loads the zone IDs and domains and checks Cache Purge permissions for the saved selection. **Select All** is enabled by default and includes newly discovered zones. Save changes to the account, token, or zone selection and test the credentials before deploying to unverified zones.
 
@@ -158,7 +160,7 @@ Use **Default Config** for credentials, the Worker, routes and purge settings. *
 
 After either switch, Magento updates its system configuration hash automatically. If Magento reports existing unsynchronized configuration changes, run the configuration import before retrying.
 
-While Cloudflare CDN is active, Magento keeps purging deselected zones until route cleanup confirms that their routes no longer invoke the Worker. When the last zone is cleared, **Start Deploy** switches to Varnish after successful route cleanup. **Active deployment** shows the version ID and deployment time whenever the page opens and after a Worker operation.
+While Cloudflare CDN is active, Magento keeps purging deselected zones until route cleanup confirms that their routes no longer invoke the Worker. When the last zone is cleared, **Start Deploy** switches to Varnish after successful route cleanup.
 
 If **Test Credentials** reports an unavailable Zone ID, verify in Cloudflare that the zone was deleted. After confirmation, use **Forget deleted zone** on that row to remove its saved selection and route records. The consumer skips pending jobs for the removed zone. The shared Worker keeps serving the other zones. If the zone still exists, restore the token's access to it.
 
@@ -205,9 +207,9 @@ The module includes a Cloudflare Worker script (`CFWorker/FPC-worker.js`) that m
 ### Deployment Steps
 
 1. Create an account or user API token in Cloudflare with the required permissions. Save it with the **Account ID** under **Cloudflare Cache → Cloudflare Account and Logging** in Default Config.
-2. In **Worker Configuration → Worker Management**, click **Test Credentials** to verify access and inspect the zones. To deploy to a subset, save the selection and run the test again.
+2. Click **Test Credentials** in the **Full Page Cache** summary at the top of the page. Review the zones under **Worker Configuration → Worker Zones**. To deploy to a subset, save the selection and run the test again.
 3. Choose whether to enable **Worker Debug Mode**, add any extra exclusions under **Worker Routes**, and save the configuration.
-4. Click **Start Deploy** to configure the Worker and activate Cloudflare CDN. Check the result for each zone and review the active version and current cache engine.
+4. Return to the **Full Page Cache** summary and click **Start Deploy** to configure the Worker and activate Cloudflare CDN. Check the result for each zone and review the active version and current cache engine.
 
 ### Worker logs and issues
 
@@ -219,7 +221,7 @@ Before each subsequent upload, Magento reads the current observability settings 
 
 ### Applying saved Worker changes
 
-Saving configuration never deploys the Worker. In **Default Config**, save any changes and click **Start Deploy** in **Worker Management** to apply them to the shared Worker. If the button is disabled after changing zones, run **Test Credentials** with the saved selection first.
+Saving configuration never deploys the Worker. In **Default Config**, save any changes and click **Start Deploy** in the **Full Page Cache** summary at the top of **Cloudflare Cache**. If the button is disabled after changing zones, run **Test Credentials** with the saved selection first.
 
 Hover over the help icon beside a setting to see when it requires a Worker redeployment. For zones, use the icon next to **Select All**. **System → Full Page Cache → TTL for public content** shows the Worker reminder only when the selected application is Cloudflare CDN.
 
@@ -240,7 +242,7 @@ Worker Debug Mode, 404 caching, global public TTL, selected zones, effective rou
 
 ### Caching Page Not Found responses
 
-In **Default Config → Worker Configuration**, save **Enable caching of 404 responses** and click **Start Deploy** in **Worker Management**. The setting applies to all selected zones. Magento allows shared caching for its standard public guest 404 page when the layout is cacheable. The Worker preserves the HTTP 404 status and uses the same public TTL as regular pages. Private responses and requests that bypass the Worker remain excluded.
+In **Default Config → Worker Configuration**, save **Enable caching of 404 responses** and click **Start Deploy** in the **Full Page Cache** summary. The setting applies to all selected zones. Magento allows shared caching for its standard public guest 404 page when the layout is cacheable. The Worker preserves the HTTP 404 status and uses the same public TTL as regular pages. Private responses and requests that bypass the Worker remain excluded.
 
 When Magento can identify a disabled product, the 404 page carries its product tag. Enabling the product invalidates that copy through the purge queue. Allow time for indexing and queue processing. Magento may also invalidate pages that share category tags with the product.
 

@@ -26,7 +26,7 @@ class ConfigurationStatus
     ) {
     }
 
-    /** Compare against the active version already fetched by Worker Management. */
+    /** Compare against the active version already fetched for the Full Page Cache summary. */
     public function forDeployment(?array $deployment, bool $lookupSucceeded = true): string
     {
         $snapshot = $this->snapshot();

@@ -6,6 +6,7 @@ namespace SR\Cloudflare\Block\Adminhtml\System\Config;
 
 use Magento\Backend\Block\Template;
 use Magento\Backend\Block\Template\Context;
+use Magento\Config\Block\System\Config\Form;
 use Magento\Framework\Data\Form\Element\AbstractElement;
 use Magento\Framework\Data\Form\Element\Renderer\RendererInterface;
 use SR\Cloudflare\Model\Worker\CacheEngine;
@@ -30,6 +31,11 @@ class CacheSummary extends Template implements RendererInterface
     public function getSummary(): array
     {
         return $this->cacheEngine->getSummary();
+    }
+
+    public function isDefaultScope(): bool
+    {
+        return $this->getData('form')?->getScope() === Form::SCOPE_DEFAULT;
     }
 
     public function getSettingsUrl(): ?string

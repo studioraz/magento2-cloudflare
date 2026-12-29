@@ -3,9 +3,15 @@
 /** @var \Magento\Framework\Escaper $escaper */
 $summary = $block->getSummary();
 $settingsUrl = $block->getSettingsUrl();
+$isDefaultScope = $block->isDefaultScope();
 ?>
 <section class="sr-cloudflare-summary" aria-labelledby="sr-cloudflare-summary-title"
          data-mage-init='{"SR_Cloudflare/js/worker": {}}'
+         <?php if ($isDefaultScope): ?>
+         data-verify-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/verify')) ?>"
+         data-deploy-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/deploy')) ?>"
+         data-delete-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/delete')) ?>"
+         <?php endif; ?>
          data-status-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/status')) ?>">
     <div class="sr-cloudflare-summary__header">
         <h2 id="sr-cloudflare-summary-title"><?= $escaper->escapeHtml(__('Full Page Cache')) ?></h2>
@@ -44,4 +50,33 @@ $settingsUrl = $block->getSettingsUrl();
         </div>
     </dl>
     <p class="sr-cloudflare-summary__hint" data-role="configuration-hint"></p>
+    <div class="sr-cloudflare-summary__deployment" data-role="deployment">
+        <div>
+            <div data-role="deployment-message" role="status"></div>
+            <div class="sr-cloudflare-summary__details" data-role="deployment-details" hidden>
+                <strong><?= $escaper->escapeHtml(__('Active deployment')) ?></strong>
+                <span><?= $escaper->escapeHtml(__('Version ID')) ?></span>
+                <div class="sr-cloudflare-summary__versions" data-role="versions"></div>
+                <span><?= $escaper->escapeHtml(__('Deployed')) ?></span>
+                <span data-role="deployed"></span>
+            </div>
+        </div>
+        <?php if ($isDefaultScope): ?>
+            <div class="sr-cloudflare-summary__actions">
+                <button type="button" class="action-default" data-action="verify"
+                        title="<?= $escaper->escapeHtmlAttr(__('Check access to the saved zones and refresh the zone list.')) ?>">
+                    <span><?= $escaper->escapeHtml(__('Test Credentials')) ?></span>
+                </button>
+                <button type="button" class="action-primary" data-action="deploy" disabled
+                        title="<?= $escaper->escapeHtmlAttr(__('Apply the saved Worker configuration to the selected zones.')) ?>">
+                    <span><?= $escaper->escapeHtml(__('Start Deploy')) ?></span>
+                </button>
+                <button type="button" class="action-default" data-action="delete" disabled
+                        title="<?= $escaper->escapeHtmlAttr(__('Delete the shared Worker and switch from Cloudflare CDN to Varnish.')) ?>">
+                    <span><?= $escaper->escapeHtml(__('Delete Worker')) ?></span>
+                </button>
+            </div>
+        <?php endif; ?>
+    </div>
+    <div class="sr-cloudflare-summary__feedback" data-role="feedback" role="status"></div>
 </section>

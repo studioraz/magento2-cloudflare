@@ -104,15 +104,15 @@
                        showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Enable caching of 404 responses</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                    <tooltip>Save the configuration and click Start Deploy in Worker Management to apply this change.</tooltip>
+                    <tooltip>Save the configuration and click Start Deploy in the Full Page Cache summary at the top of this page.</tooltip>
                     <comment>Cache public Page Not Found responses using the TTL for public content. A new URL may keep returning 404 until the cache expires or is cleared.</comment>
                 </field>
 
                 <field id="worker_management" translate="label comment tooltip" sortOrder="30" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Worker Management</label>
-                    <tooltip>Changing the selected zones requires a Worker redeployment. Save the configuration, run Test Credentials, then click Start Deploy.</tooltip>
-                    <comment>Test Credentials checks access to the saved zones. Start Deploy activates Cloudflare CDN for the selected zones. Delete Worker switches Magento back to Varnish.</comment>
+                    <label>Worker Zones</label>
+                    <tooltip>Save the zone selection. In the Full Page Cache summary at the top of this page, click Test Credentials and then Start Deploy.</tooltip>
+                    <comment>Choose where to deploy the shared Worker. Select All includes newly discovered zones.</comment>
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\Worker</frontend_model>
                     <backend_model>SR\Cloudflare\Model\System\Config\Backend\ZoneSelection</backend_model>
                     <config_path>srcloudflare/cache/zone_selection</config_path>

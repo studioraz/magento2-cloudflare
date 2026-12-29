@@ -281,8 +281,6 @@ function parseTtl(cc, defaultTtl) {
 
 function buildCacheResponse(response, ttl, request) {
     const stored = new Response(response.clone().body, response);
-    // Match Varnish: strip session/form cookies only from a validated cached copy.
-    // The origin response delivered on MISS retains its Set-Cookie headers.
     stored.headers.delete('Set-Cookie');
     stored.headers.set('X-FPC-Original-Cache-Control', response.headers.get('Cache-Control') || '');
     stored.headers.set('Cache-Control', 'public, s-maxage=' + ttl);
@@ -344,8 +342,8 @@ function vclDeliver(response, cacheStatus, config, originalRequest, debugMeta = 
     // Set the worker's cache status, visible in both debug and production.
     resp.headers.set('cf-cache-status', cacheStatus === 'HIT' ? 'HIT' : cacheStatus === 'MISS' ? 'MISS' : 'BYPASS');
 
-    // Cached HTML must never deliver a previous customer's cookies.
-    if (cacheStatus === 'HIT') {
+    // Strip cookies only after cacheability and X-Magento-Vary checks.
+    if (cacheStatus === 'MISS' || cacheStatus === 'HIT') {
         resp.headers.delete('Set-Cookie');
     }
 

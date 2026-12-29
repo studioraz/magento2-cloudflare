@@ -221,6 +221,36 @@ for (const [status, cacheControl, reason] of [
     });
 }
 
+test('a cacheable HEAD miss strips all cookies without populating the GET cache', async (t) => {
+    t.mock.method(caches.default, 'match', async () => undefined);
+    const origin = sessionResponse();
+    origin.headers.set('Cache-Control', 'public, s-maxage=600');
+    t.mock.method(globalThis, 'fetch', async () => origin);
+
+    const request = new Request('https://example.com/product.html', { method: 'HEAD' });
+    const response = await worker.fetch(request, {}, context);
+
+    assert.equal(response.headers.get('CF-Cache-Status'), 'MISS');
+    assert.deepEqual(response.headers.getSetCookie(), []);
+    assert.equal(response.body, null);
+});
+
+for (const vary of ['X-Magento-Vary=new; Path=/', 'X-Magento-Vary=; Max-Age=0; Path=/']) {
+    test(`a public response with ${vary} still delivers the context change and session cookies`, async (t) => {
+        t.mock.method(caches.default, 'match', async () => undefined);
+        const origin = sessionResponse();
+        origin.headers.set('Cache-Control', 'public, s-maxage=600');
+        origin.headers.append('Set-Cookie', vary);
+        t.mock.method(globalThis, 'fetch', async () => origin);
+
+        const request = new Request('https://example.com/', { headers: { Cookie: 'X-Magento-Vary=old' } });
+        const response = await worker.fetch(request, { DEBUG: 'true' }, context);
+
+        assert.equal(response.headers.get('X-FPC-Reason'), 'transitional-vary');
+        assert.deepEqual(response.headers.getSetCookie(), [...sessionCookies, vary]);
+    });
+}
+
 test('gad_campaignid shares the organic cache key and leaves storefront filters intact', async (t) => {
     const url = 'https://example.com/category/?color=blue&xgad_campaignid=keep';
     const campaign = new Request(url + '&gad_campaignid=123&gad_campaignid=456');
@@ -270,21 +300,20 @@ test('a cached 404 is still a valid page hit', async (t) => {
     assert.equal(await response.text(), 'not found');
 });
 
-for (const path of ['/', '/category/', '/product.html', '/customer-service', '/checkout-guide', '/catalogsearch-tips',
+for (const path of ['/', '/category/', '/product.html', '/robots.txt', '/customer-service', '/checkout-guide', '/catalogsearch-tips',
     '/graphql']) {
     test(`${path} caches by activation and vary cookie after Magento enables Cloudflare FPC`, async (t) => {
         const stored = new Map();
         const fetchMock = t.mock.method(globalThis, 'fetch', async (incoming, options) => {
             assert.equal(incoming.url, `https://example.com${path}`);
             assert.deepEqual(options, noCacheOptions);
-            return new Response('storefront page', {
-                headers: {
-                    'Cache-Control': 'public, s-maxage=3600',
-                    'X-Magento-Tags': 'cat_p_1',
-                    'Set-Cookie': sessionCookies[0],
-                    ...(enabled ? { 'X-SR-Cloudflare-FPC': '1' } : {}),
-                },
+            const headers = new Headers({
+                'Cache-Control': 'public, s-maxage=3600',
+                'X-Magento-Tags': 'cat_p_1',
+                ...(enabled ? { 'X-SR-Cloudflare-FPC': '1' } : {}),
             });
+            for (const cookie of sessionCookies) headers.append('Set-Cookie', cookie);
+            return new Response('storefront page', { headers });
         });
         const request = new Request(`https://example.com${path}?utm_source=test`, {
             headers: { Cookie: 'X-Magento-Vary=guest-variation' },
@@ -303,6 +332,7 @@ for (const path of ['/', '/category/', '/product.html', '/customer-service', '/c
 
         const before = await worker.fetch(request, env, context);
         assert.equal(before.headers.get('CF-Cache-Status'), 'BYPASS');
+        assert.deepEqual(before.headers.getSetCookie(), sessionCookies);
         assert.equal(stored.size, 0);
 
         enabled = true;
@@ -311,7 +341,7 @@ for (const path of ['/', '/category/', '/product.html', '/customer-service', '/c
         await Promise.all(writes);
         assert.equal(miss.headers.get('CF-Cache-Status'), 'MISS');
         assert.equal(miss.headers.get('X-SR-Cloudflare-FPC'), null);
-        assert.deepEqual(miss.headers.getSetCookie(), [sessionCookies[0]]);
+        assert.deepEqual(miss.headers.getSetCookie(), []);
         assert.equal(stored.get(cacheKey.toString()).headers.get('Cache-Tag'), 'example_com,cat_p_1');
         assert.deepEqual(stored.get(cacheKey.toString()).headers.getSetCookie(), []);
 

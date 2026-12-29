@@ -192,6 +192,8 @@ Changes apply without redeploying the Worker.
 
 Cloudflare serves cached storefront pages and sends cache misses to Magento. Magento tags cacheable responses and uses those tags to clear affected pages when store content changes. Matching checkout and customer account requests skip the Worker. The separate image optimization feature lets Cloudflare serve storefront images in a size and format appropriate for the shopper's browser.
 
+The Worker removes `Set-Cookie` from cacheable responses on both the first request (MISS) and subsequent requests (HIT). Requests that bypass the cache and responses that change the shopper's Magento cache context can still set cookies.
+
 ---
 
 ## Deploying the Cloudflare Worker

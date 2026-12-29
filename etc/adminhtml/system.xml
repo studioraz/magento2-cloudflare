@@ -100,6 +100,14 @@
                     <comment>Adds diagnostic headers to Worker responses for cache troubleshooting.</comment>
                 </field>
 
+                <field id="enable_404_cache" translate="label comment tooltip" sortOrder="25" type="select"
+                       showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Enable caching of 404 responses</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <tooltip>Save the configuration and click Start Deploy in Worker Management to apply this change.</tooltip>
+                    <comment>Cache public Page Not Found responses using the TTL for public content. A new URL may keep returning 404 until the cache expires or is cleared.</comment>
+                </field>
+
                 <field id="worker_management" translate="label comment tooltip" sortOrder="30" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Worker Management</label>

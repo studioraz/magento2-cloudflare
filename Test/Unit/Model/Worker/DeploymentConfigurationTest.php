@@ -28,6 +28,7 @@ class DeploymentConfigurationTest extends TestCase
     {
         return [
             'debug' => [['debug' => true]],
+            'cache 404' => [['cache404' => false]],
             'global FPC TTL' => [['ttl' => 100]],
             'runtime bypass' => [['paths' => '/one']],
             'route bypass' => [['routes' => '/three']],
@@ -50,6 +51,7 @@ class DeploymentConfigurationTest extends TestCase
         self::assertSame([
             'DEBUG' => 'false',
             'DEFAULT_TTL' => '86400',
+            'CACHE_404' => 'true',
             'BYPASS_PATHS' => '/one,/two',
         ], $reordered['bindings']);
         self::assertSame(file_get_contents(dirname(__DIR__, 4) . '/CFWorker/FPC-worker.js'), $snapshot['script']);
@@ -73,6 +75,7 @@ class DeploymentConfigurationTest extends TestCase
 
     private function build(
         bool $debug = false,
+        bool $cache404 = true,
         int $ttl = 86400,
         string $paths = '/one,/two',
         string $routes = '/api,/feed',
@@ -84,6 +87,7 @@ class DeploymentConfigurationTest extends TestCase
         $config = $this->createMock(CacheConfig::class);
         $config->method('getWorkerName')->willReturn($name);
         $config->method('getWorkerDebug')->willReturn($debug);
+        $config->method('is404CacheEnabled')->willReturn($cache404);
         $config->method('getWorkerTtl')->willReturn($ttl);
         $config->method('getLegacyBypassPaths')->willReturn(RoutePlanner::splitPaths($paths));
         $config->method('getWorkerRouteBypassPaths')->willReturn($routes);

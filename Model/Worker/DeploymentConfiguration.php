@@ -39,6 +39,7 @@ class DeploymentConfiguration
         $bindings = [
             'DEBUG' => $this->config->getWorkerDebug() ? 'true' : 'false',
             'DEFAULT_TTL' => (string) $this->config->getWorkerTtl(),
+            'CACHE_404' => $this->config->is404CacheEnabled() ? 'true' : 'false',
         ];
         $legacy = $this->config->getLegacyBypassPaths();
         if ($legacy) {

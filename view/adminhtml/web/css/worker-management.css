@@ -201,6 +201,7 @@
 
 /* Restore Magento's 40px tooltip gutter. The inline form leaves only 20px for a 28px offset. */
 #row_srcloudflare_worker_debug > .value.with-tooltip,
+#row_srcloudflare_worker_enable_404_cache > .value.with-tooltip,
 #row_srcloudflare_worker_routes_bypass_paths > .value.with-tooltip,
 #row_system_full_page_cache_ttl > .value.with-tooltip {
     padding-right: 40px;

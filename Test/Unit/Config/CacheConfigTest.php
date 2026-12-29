@@ -14,6 +14,16 @@ use SR\Cloudflare\Config\CacheConfig;
 
 class CacheConfigTest extends TestCase
 {
+    public function testNotFoundCachingDefaultsToYesAndCanBeDisabledGlobally(): void
+    {
+        $xml = simplexml_load_file(dirname(__DIR__, 3) . '/etc/config.xml');
+        $default = (string) $xml->default->srcloudflare->worker->enable_404_cache;
+        $path = 'srcloudflare/worker/enable_404_cache';
+        self::assertSame('1', $default);
+        self::assertTrue($this->createConfig([$path => $default])->is404CacheEnabled());
+        self::assertFalse($this->createConfig([$path => '0'])->is404CacheEnabled());
+    }
+
     public function testCloudflareUsesApplicationId888AndLeavesId3Available(): void
     {
         $cloudflare = $this->createConfig([PageCacheConfig::XML_PAGECACHE_TYPE => '888']);

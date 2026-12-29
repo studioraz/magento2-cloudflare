@@ -69,8 +69,8 @@ export default {
 
         // --- vcl_hit ---
         const cached = await caches.default.match(cacheKey);
-        // Older deployments may have left empty 204 entries under the same key.
-        if (cached && isCacheableStatus(cached.status)) {
+        // Check the current policy on reads too. A previous deployment may have stored a 404.
+        if (cached && isEligibleResponse(cached, recv.request, config)) {
             return vclDeliver(cached, 'HIT', config, request, {
                 reason: 'hit', ttl: null, cacheKey: cacheKey.url,
                 cfStatus: 'CACHE_API_HIT', startTime,
@@ -110,6 +110,7 @@ function buildConfig(env) {
     return {
         debug:       env.DEBUG === 'true',
         defaultTtl:  parseInt(env.DEFAULT_TTL || '86400', 10),
+        cache404:    env.CACHE_404 !== 'false',
         bypassPaths: (env.BYPASS_PATHS || '').split(',').map(s => s.trim()).filter(Boolean),
         cacheNamespace: env.MAGENTO_CACHE_NAMESPACE || '',
     };
@@ -212,8 +213,14 @@ function vclHash(request, cacheNamespace) {
 // Mirrors varnish7.vcl lines 144-201
 // ─────────────────────────────────────────────────────────────────────────────
 
-function isCacheableStatus(status) {
-    return status === 200 || status === 404;
+function isEligibleResponse(response, request, config) {
+    if (response.status !== 404) return response.status === 200;
+
+    return config.cache404 && config.defaultTtl > 0
+        && !request.headers.has('Authorization')
+        && request.headers.get('X-Requested-With')?.toLowerCase() !== 'xmlhttprequest'
+        && !new URL(request.url).pathname.includes('/graphql')
+        && /^text\/html(?:\s*;|$)/i.test(response.headers.get('Content-Type') || '');
 }
 
 function vclBackendResponse(request, response, config) {
@@ -221,7 +228,7 @@ function vclBackendResponse(request, response, config) {
     const sc = response.headers.get('Surrogate-Control') || '';
 
     // 1. Only cache 200 and 404 (VCL line 161)
-    if (!isCacheableStatus(response.status)) {
+    if (!isEligibleResponse(response, request, config)) {
         return { cacheable: false, ttl: 0, reason: 'status-' + response.status };
     }
 
@@ -229,9 +236,14 @@ function vclBackendResponse(request, response, config) {
     if (/(?:^|,)\s*private(?:\s*=|\s*,|\s*$)/i.test(cc)) {
         return { cacheable: false, ttl: 0, reason: 'private' };
     }
+    // A generic error page must not become public just because a default TTL exists.
+    if (response.status === 404 && !/(?:^|,)\s*(?:public\b|s-maxage\s*=)/i.test(cc)) {
+        return { cacheable: false, ttl: 0, reason: 'not-public' };
+    }
 
-    // 3. Parse TTL
-    const ttl = parseTtl(cc, config.defaultTtl);
+    // 3. Public CMS 404s use the global FPC TTL. Respect a shorter explicit origin lifetime.
+    const originTtl = parseTtl(cc, config.defaultTtl);
+    const ttl = response.status === 404 ? Math.min(originTtl, config.defaultTtl) : originTtl;
 
     // 4. Never store HTML under a context that the response changes or clears.
     const url = new URL(request.url);
@@ -252,7 +264,7 @@ function vclBackendResponse(request, response, config) {
     const hasNoCacheDirective = /(?:^|,)\s*(?:no-cache|no-store)(?:\s*=|\s*,|\s*$)/i.test(cc);
     if (ttl <= 0
         || /(?:^|,)\s*no-store(?:\s*,|\s*$)/i.test(sc)
-        || (!response.headers.get('Surrogate-Control') && hasNoCacheDirective)
+        || (hasNoCacheDirective && (response.status === 404 || !sc))
         || response.headers.get('Vary') === '*') {
         return { cacheable: false, ttl: 0, reason: 'no-store' };
     }

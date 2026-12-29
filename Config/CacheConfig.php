@@ -174,6 +174,11 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return (bool) $this->getGlobalValue(self::KEY_CONFIG_DEBUG, self::WORKER_PATH_GROUP);
     }
 
+    public function is404CacheEnabled(): bool
+    {
+        return (bool) $this->getGlobalValue('enable_404_cache', self::WORKER_PATH_GROUP);
+    }
+
     public function getWorkerTtl(): int
     {
         $globalTtl = $this->scopeConfig->getValue(PageCacheConfig::XML_PAGECACHE_TTL);

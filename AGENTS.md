@@ -21,7 +21,7 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 
 ## File Map
 
-- `CFWorker/FPC-worker.js`: Cache API lookup/storage, request normalization, Magento vary context, cacheability, and diagnostic headers.
+- `CFWorker/FPC-worker.js` handles request normalization, Magento vary context, cacheability and diagnostics. Cache API entries are local to each data center. Magento supplies the public TTL on deployment.
 - `etc/frontend/di.xml` registers `Plugin/AddCacheTagHeader.php` for tag propagation and `Plugin/ClearLogoutVary.php` to expire the vary cookie after PageCache runs on logout.
 - `Config/CacheConfig.php` and `etc/adminhtml/system.xml`: FPC settings, purge configuration, and hostname site tags.
 - `Model/Worker/RoutePlanner.php` plans apex and wildcard routes. Include the resolved Admin path in every zone. Use storefront URL settings for customer, checkout and search. Preserve literal custom routes and legacy substring matching.
@@ -37,8 +37,8 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 ## Cache Integration Rules
 - Keep lookup and storage on the same explicit Cache API key. `MAGENTO_CACHE_NAMESPACE` separates activations through `__fpc`. Managed deployments require the Magento origin readiness header before storing a response.
 - Store only validated GET responses (200 or 404). Skip writes for uncacheable responses and Vary changes or deletion. Ignore old cached 204 entries. Check X-Magento-Vary before removing Set-Cookie from stored copies and cacheable MISS/HIT responses, including HEAD. Preserve cookies on pass and uncacheable responses.
+- `srcloudflare/worker/enable_404_cache` defaults to Yes. `Plugin/CacheNotFoundPage.php` allows shared caching for the standard cacheable guest CMS 404 using the global public TTL. Apply `CACHE_404` to both reads and writes. Preserve Magento's product tags on 404s and verify automatic invalidation after re-enabling a product.
 - Origin fetches use `cache: 'no-store'`; require compatibility date 2024-11-11 or later, or `cache_option_enabled`. Do not combine this option with `cf.cacheTtl`.
-- Cache API storage is local to each data center. Magento passes Worker bindings on upload, including the global FPC TTL.
 - Change the global cache application through `Model/Worker/CacheEngine.php`. Use `CacheConfig::CLOUDFLARE` (ID `888`). Other providers can use the former ID `3`. A successful write to `env.php` also updates the Magento `system` configuration hash before reinitializing configuration. Preserve the current engine until deployment and selected routes succeed.
 - Build the Worker payload and comparison hash together in `Model/Worker/DeploymentConfiguration.php`. Store the hash and active versions only after the upload, route synchronization and cache switch succeed. Keep the incomplete marker on partial failures. Never include API tokens or the generated cache namespace in the comparison.
 - `Plugin/Adminhtml/WorkerConfigurationNotice.php` compares effective configuration before and after a default-scope save. Keep saves local and deployment manual. `Model/Worker/ConfigurationStatus.php` compares against the last successful deployment for this account and Worker.

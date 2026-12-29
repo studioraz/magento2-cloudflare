@@ -25,6 +25,7 @@
             <worker>
                 <name>magento-fpc</name>
                 <debug>0</debug>
+                <enable_404_cache>1</enable_404_cache>
             </worker>
 
             <worker_routes>

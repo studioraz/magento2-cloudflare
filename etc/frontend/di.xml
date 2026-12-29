@@ -65,6 +65,11 @@
     </type>
     <!-- end definitions for MirasvitLabel -->
 
+    <type name="Magento\Cms\Controller\Noroute\Index">
+        <plugin name="sr_cloudflare_cache_not_found_page"
+                type="SR\Cloudflare\Plugin\CacheNotFoundPage"/>
+    </type>
+
     <type name="Magento\Framework\Controller\ResultInterface">
         <plugin name="sr_cloudflare_add_cache_tag_header"
                 type="SR\Cloudflare\Plugin\AddCacheTagHeader"

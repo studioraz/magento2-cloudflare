@@ -148,6 +148,7 @@ Use **Default Config** for credentials, the Worker, routes and purge settings. *
 | Cloudflare Account and Logging | Debug | No | Enables module diagnostics in `var/log/srcloudflarecache.log`. Credentials are excluded. |
 | Worker Configuration | Worker Name | `magento-fpc` | Name of the shared Worker. Choose it before the first deployment. |
 | Worker Configuration | Worker Debug Mode | No | Adds diagnostic headers to Worker responses. |
+| Worker Configuration | Enable caching of 404 responses | Yes | Cache public storefront Page Not Found responses for the global **TTL for public content**. Select **No** to skip both previously cached and new 404s after deployment. |
 | Worker Configuration | Worker Management | All accessible zones | Lists zones discovered with the saved credentials and provides the deployment controls. |
 
 **Test Credentials** loads the zone IDs and domains and checks Cache Purge permissions for the saved selection. **Select All** is enabled by default and includes newly discovered zones. Save changes to the account, token, or zone selection and test the credentials before deploying to unverified zones.
@@ -226,7 +227,15 @@ Magento shows a warning after you save changed deployment settings. Other admini
 | Not Configured | Save the account ID and API token in **Default Config**. |
 | Unsaved Changes | Save the edited credentials or Worker name to check the new configuration. |
 
-Worker Debug Mode, global public TTL, selected zones, effective routes and the bundled Worker script affect this status. Changes to the Admin URL, store codes or URL rewrites can change the routes. Reordering rows, entering the same route twice, changing Magento logging or editing purge queue settings does not require deployment. The comparison uses the zones last discovered by Magento and does not audit manual changes to routes in Cloudflare.
+Worker Debug Mode, 404 caching, global public TTL, selected zones, effective routes and the bundled Worker script affect this status. Changes to the Admin URL, store codes or URL rewrites can change the routes. Reordering rows, entering the same route twice, changing Magento logging or editing purge queue settings does not require deployment. The comparison uses the zones last discovered by Magento and does not audit manual changes to routes in Cloudflare.
+
+### Caching Page Not Found responses
+
+In **Default Config → Worker Configuration**, save **Enable caching of 404 responses** and click **Start Deploy** in **Worker Management**. The setting applies to all selected zones. Magento allows shared caching for its standard public guest 404 page when the layout is cacheable. The Worker preserves the HTTP 404 status and uses the same public TTL as regular pages. Private responses and requests that bypass the Worker remain excluded.
+
+When Magento can identify a disabled product, the 404 page carries its product tag. Enabling the product invalidates that copy through the purge queue. Allow time for indexing and queue processing. Magento may also invalidate pages that share category tags with the product.
+
+A URL that has never matched a product may have no product tag. If you publish a page at that URL, clear the affected cache or wait for the public TTL to expire.
 
 ### Worker Environment Variables
 
@@ -236,6 +245,7 @@ Magento supplies these bindings during deployment:
 |---|---|---|
 | `DEBUG` | Boolean | Enables diagnostic `X-FPC-*` response headers for debugging. |
 | `DEFAULT_TTL` | Number | Fallback TTL for cacheable responses, taken from Magento's global **Full Page Cache > TTL for public content** (`system/full_page_cache/ttl`). |
+| `CACHE_404` | Boolean | Enables reads and writes of public HTML 404s. Defaults to `true`. |
 | `BYPASS_PATHS` | String | Present only for older exclusions that still require substring matching. Manage them under **Additional Bypass Routes**. |
 
 The Worker ignores over 50 marketing parameters, including `gad_campaignid`, when looking up a page and forwarding the request to Magento. Shoppers keep the campaign URL in their browser and receive the same cached page as visitors using the original link.

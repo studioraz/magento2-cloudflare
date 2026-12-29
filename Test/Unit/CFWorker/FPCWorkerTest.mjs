@@ -289,16 +289,92 @@ test('a cached 204 from an older deployment is ignored and replaced with the pag
     assert.equal(await stored.text(), 'restored page');
 });
 
+function notFoundPage(headers = {}) {
+    return new Response('not found', {
+        status: 404,
+        headers: {
+            'Content-Type': 'text/html; charset=UTF-8',
+            'Cache-Control': 'public, max-age=0, s-maxage=600',
+            'X-Magento-Tags': 'cms_p_1,cat_p_42',
+            'Set-Cookie': sessionCookies[0],
+            ...headers,
+        },
+    });
+}
+
 test('a cached 404 is still a valid page hit', async (t) => {
-    t.mock.method(caches.default, 'match', async () => new Response('not found', { status: 404 }));
+    t.mock.method(caches.default, 'match', async () => notFoundPage());
     t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected origin request'));
 
     const response = await worker.fetch(new Request('https://example.com/missing.html'), {}, context);
 
     assert.equal(response.status, 404);
     assert.equal(response.headers.get('CF-Cache-Status'), 'HIT');
+    assert.deepEqual(response.headers.getSetCookie(), []);
     assert.equal(await response.text(), 'not found');
 });
+
+test('public 404s share the global TTL, normalized key and product purge tags', async (t) => {
+    const stored = new Map();
+    const env = { DEFAULT_TTL: '600', DEBUG: 'true', CACHE_404: 'true' };
+    const url = 'https://example.com/product.html';
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => notFoundPage());
+    t.mock.method(caches.default, 'match', async (key) => stored.get(key.url)?.clone());
+    t.mock.method(caches.default, 'put', async (key, response) => stored.set(key.url, response));
+    const writes = [];
+    const cold = await worker.fetch(new Request(url), env, { waitUntil: (write) => writes.push(write) });
+    await Promise.all(writes);
+    assert.equal(cold.status, 404);
+    assert.equal(cold.headers.get('X-FPC-Cache-Status'), 'MISS');
+    assert.equal(cold.headers.get('X-FPC-TTL'), '600');
+    assert.deepEqual(cold.headers.getSetCookie(), []);
+    const [page] = stored.values();
+    assert.equal(page.headers.get('Cache-Control'), 'public, s-maxage=600');
+    assert.equal(page.headers.get('Cache-Tag'), 'example_com,cms_p_1,cat_p_42');
+    assert.deepEqual(page.headers.getSetCookie(), []);
+    const hot = await worker.fetch(new Request(url + '?gclid=test'), env, context);
+    assert.equal(hot.status, 404);
+    assert.equal(hot.headers.get('X-FPC-Cache-Status'), 'HIT');
+    assert.deepEqual(hot.headers.getSetCookie(), []);
+    assert.equal(await hot.text(), 'not found');
+    assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+for (const [label, env, requestHeaders, path] of [
+    ['disabled', { CACHE_404: 'false' }, {}, '/product.html'],
+    ['zero global TTL', { DEFAULT_TTL: '0' }, {}, '/product.html'],
+    ['authorization', {}, { Authorization: 'Bearer test' }, '/product.html'],
+    ['AJAX', {}, { 'X-Requested-With': 'XMLHttpRequest' }, '/product.html'],
+    ['GraphQL', {}, {}, '/graphql'],
+]) {
+    test('skips previously cached 404s and refuses new ones for ' + label, async (t) => {
+        t.mock.method(caches.default, 'match', async () => notFoundPage());
+        const origin = t.mock.method(globalThis, 'fetch', async () => notFoundPage());
+        const request = new Request('https://example.com' + path, { headers: requestHeaders });
+        const res = await worker.fetch(request, env, context);
+        assert.equal(res.status, 404);
+        assert.equal(res.headers.get('CF-Cache-Status'), 'BYPASS');
+        assert.deepEqual(res.headers.getSetCookie(), [sessionCookies[0]]);
+        assert.equal(origin.mock.callCount(), 1);
+    });
+}
+
+for (const headers of [
+    { 'Cache-Control': '' },
+    { 'Cache-Control': 'private, max-age=600' },
+    { 'Cache-Control': 'public, no-store', 'Surrogate-Control': 'max-age=600' },
+    { 'Cache-Control': 'no-store, max-age=0' },
+    { 'Content-Type': 'application/json' },
+    { 'Set-Cookie': 'X-Magento-Vary=changed; Path=/' },
+    { Vary: '*' },
+]) {
+    test('404 policy respects ' + JSON.stringify(headers), async (t) => {
+        t.mock.method(caches.default, 'match', async () => undefined);
+        t.mock.method(globalThis, 'fetch', async () => notFoundPage(headers));
+        const res = await worker.fetch(new Request('https://example.com/missing'), {}, context);
+        assert.equal(res.headers.get('CF-Cache-Status'), 'BYPASS');
+    });
+}
 
 for (const path of ['/', '/category/', '/product.html', '/robots.txt', '/customer-service', '/checkout-guide', '/catalogsearch-tips',
     '/graphql']) {

@@ -14,6 +14,15 @@ use SR\Cloudflare\Config\CacheConfig;
 
 class CacheConfigTest extends TestCase
 {
+    public function testCloudflareUsesApplicationId888AndLeavesId3Available(): void
+    {
+        $cloudflare = $this->createConfig([PageCacheConfig::XML_PAGECACHE_TYPE => '888']);
+        $otherProvider = $this->createConfig([PageCacheConfig::XML_PAGECACHE_TYPE => '3']);
+
+        self::assertTrue($cloudflare->isCloudflareApplication());
+        self::assertFalse($otherProvider->isCloudflareApplication());
+    }
+
     public function testPurgeDefaultsMatchTheGlobalConfigurationAndFallbacks(): void
     {
         $xml = simplexml_load_file(dirname(__DIR__, 3) . '/etc/config.xml');
@@ -23,7 +32,7 @@ class CacheConfigTest extends TestCase
         self::assertSame('100', (string) $defaults->purge_batch_size);
         self::assertSame('10', (string) $defaults->purge_max_attempts);
 
-        $config = $this->purgeConfig([]);
+        $config = $this->createConfig([]);
         self::assertSame(5.0, $config->getPurgeRequestsPerSecond());
         self::assertSame(25, $config->getPurgeBucketSize());
         self::assertSame(100, $config->getPurgeBatchSize());
@@ -32,7 +41,7 @@ class CacheConfigTest extends TestCase
 
     public function testSavedLimitsOverrideDefaultsAndBatchesStayWithinTheProviderLimit(): void
     {
-        $config = $this->purgeConfig([
+        $config = $this->createConfig([
             'srcloudflare/cache/purge_requests_per_second' => '4',
             'srcloudflare/cache/purge_bucket_size' => '20',
             'srcloudflare/cache/purge_batch_size' => '101',
@@ -44,7 +53,7 @@ class CacheConfigTest extends TestCase
         self::assertSame(7, $config->getPurgeMaxAttempts());
     }
 
-    private function purgeConfig(array $values): CacheConfig
+    private function createConfig(array $values): CacheConfig
     {
         $scope = $this->createStub(ScopeConfigInterface::class);
         $scope->method('getValue')->willReturnCallback(

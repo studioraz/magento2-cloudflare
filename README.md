@@ -87,6 +87,8 @@ Magento Cron must run the `consumers` group for storefront updates to reach Clou
 
 ## Installation
 
+> **Upgrading a store that already uses Cloudflare CDN for full page caching?** The Magento application ID changed from `3` to `888`. Have your developer update `system/full_page_cache/caching_application` in the store's deployment configuration during the upgrade and verify that **Full Page Cache → Caching Application** still shows **Cloudflare CDN**. Restart the [queue consumers](#queue-setup-and-recovery) so they recognize the new ID. Leave ID `3` unchanged if it belongs to another cache provider.
+
 > **Before upgrading from the previous purge queue**, let all pending jobs finish on the old version. The upgrade removes the old queue table without migrating outstanding jobs.
 
 1. Require the module via Composer:

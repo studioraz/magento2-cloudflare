@@ -87,6 +87,14 @@ class FullPageCacheFieldsTest extends TestCase
         self::assertSame($config, $this->createPlugin(true)->afterGetConfigData($this->createStub(Save::class), $config));
     }
 
+    public function testAllowsSelectingAnotherCacheApplicationWithId3(): void
+    {
+        $config = ['section' => 'system'];
+        $config['groups']['full_page_cache']['fields']['caching_application'] = ['value' => '3'];
+
+        self::assertSame($config, $this->createPlugin()->afterGetConfigData($this->createStub(Save::class), $config));
+    }
+
     #[DataProvider('manualSwitches')]
     public function testRejectsManualCloudflareSwitches(bool $cloudflare, array $application): void
     {
@@ -101,7 +109,7 @@ class FullPageCacheFieldsTest extends TestCase
     public static function manualSwitches(): array
     {
         return [
-            'activate' => [false, ['value' => '3']],
+            'activate' => [false, ['value' => (string) CacheConfig::CLOUDFLARE]],
             'deactivate' => [true, ['value' => '2']],
             'restore default' => [true, ['inherit' => '1']],
         ];

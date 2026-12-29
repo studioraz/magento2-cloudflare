@@ -23,7 +23,7 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
     /**
      * Cloudflare caching application type for system/full_page_cache/caching_application
      */
-    public const CLOUDFLARE = 3;
+    public const CLOUDFLARE = 888;
 
     private const KEY_ZONE_ID = 'zone_id';
     private const KEY_ACCOUNT_ID = 'account_id';

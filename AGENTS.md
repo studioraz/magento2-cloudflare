@@ -5,13 +5,12 @@
 
 The closest `AGENTS.md` wins when resolving precedence. Inherit the host project's environment and command conventions.
 
-- Composer package `studioraz/magento2-cloudflare`, Magento module `SR_Cloudflare`, namespace `SR\Cloudflare`.
-- Requires PHP ^8.1, Magento Framework ^103.0, Magento MQ with MySQL and AMQP support, SR Base ^1.5, and SR Gateway ^2.7; see `composer.json` and `etc/module.xml`.
+- `studioraz/magento2-cloudflare` registers `SR_Cloudflare` under `SR\Cloudflare`. See `composer.json` and `etc/module.xml` for PHP ^8.1, Framework ^103.0, MySQL and AMQP MQ, SR Base ^1.5 and SR Gateway ^2.7.
 - Magento Admin deploys one shared Worker per Cloudflare account, synchronizes selected zone routes, and switches the global FPC application. Image URL transformation is configured separately.
 
 ## Commands
 
-Run the Worker checks from the module root. The package has no Composer scripts or standalone Magento installation. Use the host project's command wrapper for Magento checks. Run the module's `Test/Unit` suite with the host's PHPUnit and Magento autoloader.
+Run Node checks from the module root. For Magento use the host wrapper, PHPUnit and Magento autoloader with `Test/Unit`. There are no Composer scripts or standalone Magento installation here.
 
 | Task | Command |
 |------|---------|
@@ -19,8 +18,9 @@ Run the Worker checks from the module root. The package has no Composer scripts 
 | Worker tests | `node --test Test/Unit/CFWorker/FPCWorkerTest.mjs` |
 | Admin Worker controls | `node --check view/adminhtml/web/js/worker.js` |
 
-## File Map
+Use [Playwright](Test/Playwright/README.md) on local DDEV tunnels only. Run `cd Test/Playwright && npm run test:portable` for the HTTP subset. Preserve upstream IDs. Record Worker and CDN statuses separately and verify G01/G04 on both hosts. Skips give no coverage. Reuse synthetic accounts in the ignored `.env`. Keep hosts, secrets and results out of Git. Never deploy, purge or simulate outages from tests.
 
+## File Map
 - `CFWorker/FPC-worker.js` handles request normalization, Magento vary context, cacheability and diagnostics. Cache API entries are local to each data center. Magento supplies the public TTL on deployment.
 - `Plugin/AddCacheTagHeader.php` propagates tags in `etc/frontend/di.xml` and `etc/graphql/di.xml`. Only GraphQL requires a public policy and resolver tags on the final response. Keep `Plugin/ClearLogoutVary.php` after PageCache on storefront logout.
 - `Config/CacheConfig.php` and `etc/adminhtml/system.xml`: FPC settings, purge configuration, and hostname site tags.

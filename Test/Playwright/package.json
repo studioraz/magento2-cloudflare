@@ -1,0 +1,23 @@
+{
+  "name": "@studioraz/cloudflare-playwright",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Magento Worker checks adapted from Elgentos Varnish Extended",
+  "license": "OSL-3.0",
+  "scripts": {
+    "test": "playwright test",
+    "test:request": "playwright test specs/request",
+    "test:portable": "playwright test --grep \"(N0[1235689]|H0[367]|C0[124]|U0[1-5]|P0[12]|S0[23]|G0[234]|M0[13]|E0[1235]|L06|W03) \"",
+    "test:browser": "playwright test specs/browser",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "vanilla-cookieconsent": "3.3.1"
+  }
+}

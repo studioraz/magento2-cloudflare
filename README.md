@@ -380,6 +380,8 @@ When enabled, Magento's local image cache generation is skipped entirely. Images
 
 ## Contributing
 
+For local cache verification, see the [Playwright setup and test guide](Test/Playwright/README.md). The portable HTTP checks run without a browser. The full suite also checks login, logout, customer sections and guest carts.
+
 Contributions are welcome! Please feel free to submit issues and pull requests.
 
 1. Fork the repository

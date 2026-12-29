@@ -1,0 +1,30 @@
+{
+  "stores": [
+    { "code": "default", "websiteId": 1, "currency": "USD", "switchCurrency": "EUR", "baseUrl": "https://first.example.invalid/" },
+    { "code": "second", "websiteId": 2, "currency": "USD", "switchCurrency": "EUR", "baseUrl": "https://second.example.invalid/" }
+  ],
+  "pages": { "category": "/gear/bags.html", "product": "/overnight-duffle.html", "cms": "/about-us" },
+  "loggedInMarkers": [
+    { "page": "home", "selector": ".panel.header .customer-welcome .customer-name", "visibleWhenLoggedIn": true }
+  ],
+  "selectors": { "loginPassword": "form.form-login input[name='login[password]']" },
+  "adminPath": "/your-local-admin-path/",
+  "privateUrls": ["/customer/section/load/?sections=customer,cart", "/wishlist/"],
+  "uncacheablePaths": [
+    "/checkout/cart/", "/checkout/", "/customer/account/", "/wishlist/",
+    "/customer/section/load/?sections=cart", "/health_check.php", "/catalogsearch/result/?q=bag"
+  ],
+  "flags": {
+    "autodetect": false, "bfcache": false, "staticCache": true, "mediaCache": true,
+    "sharedCookieFixture": false, "consentFixture": false
+  },
+  "fixtures": {
+    "mode": "provided",
+    "customers": [
+      { "key": "a1", "groupId": 1, "websiteId": 1 },
+      { "key": "a2", "groupId": 1, "websiteId": 1 },
+      { "key": "b1", "groupId": 1, "websiteId": 2 },
+      { "key": "b2", "groupId": 1, "websiteId": 2 }
+    ]
+  }
+}

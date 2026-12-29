@@ -18,7 +18,7 @@ Run Node checks from the module root. For Magento use the host wrapper, PHPUnit 
 | Worker tests | `node --test Test/Unit/CFWorker/FPCWorkerTest.mjs` |
 | Admin Worker controls | `node --check view/adminhtml/web/js/worker.js` |
 
-Use [Playwright](Test/Playwright/README.md) on local DDEV tunnels only. Run `cd Test/Playwright && npm run test:portable` for the HTTP subset. Preserve upstream IDs. Record Worker and CDN statuses separately and verify G01/G04 on both hosts. Skips give no coverage. Reuse synthetic accounts in the ignored `.env`. Keep hosts, secrets and results out of Git. Never deploy, purge or simulate outages from tests.
+Use [Playwright](Test/Playwright/README.md) on local DDEV tunnels only. Run `cd Test/Playwright && npm run test:portable` for the portable HTTP subset or `cd Test/Playwright && npm run test:worker` for CF01–CF09. Keep these checks separate from the 66 upstream IDs. Record Worker and CDN statuses separately and verify G01/G04 on both hosts. Skips give no coverage. Reuse synthetic accounts in the ignored `.env`. Keep hosts, secrets and results out of Git. Never deploy, purge or simulate outages from tests.
 
 ## File Map
 - `CFWorker/FPC-worker.js` handles request normalization, Magento vary context, cacheability and diagnostics. Cache API entries are local to each data center. Magento supplies the public TTL on deployment.

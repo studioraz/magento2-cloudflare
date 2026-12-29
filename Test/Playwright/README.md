@@ -7,9 +7,11 @@ Use this standalone test package against a **local Magento installation exposed 
 | Command | Scope per configured store | Browser required |
 | --- | --- | --- |
 | `npm run test:portable` | 33 HTTP scenarios for Magento cache behavior | No |
-| `npm run test:request` | All 45 cases from the request directory | No |
+| `npm run test:worker` | 9 Cloudflare Worker checks (CF01–CF09) | No |
+| `npm run test:request` | 54 HTTP cases (45 adapted cases and 9 Worker checks) | No |
 | `npm run test:browser` | All 21 cases from the browser directory | Yes for UI flows |
-| `npm test` | All 66 adapted Varnish Extended cases | Yes |
+| `npm test -- --grep-invert 'CF0[1-9] '` | 66 adapted Varnish Extended cases | Yes |
+| `npm test` | All 75 cases | Yes |
 
 The portable subset includes 31 scenarios from `specs/request` plus L06 (login POST sets the vary cookie) and W03 (store query parameter). Those two tests live under `specs/browser` upstream but use only HTTP fixtures. The commands overlap. Count each scenario ID once in the summary across storefronts. Show individual storefront results when they differ.
 
@@ -32,6 +34,8 @@ Edit the ignored `varnish.config.json`. Replace both example URLs with the HTTPS
 
 Use the storefront's actual URL paths. Adjust the Luma login selector and signed-in UI marker when testing another theme.
 
+For CF01–CF09, enable Worker debug headers on the local deployment. CF04 and CF07 use the Magento storefront prefix for bypass routes and canonical product redirects. If **Use Web Server Rewrites** is enabled, set `WORKER_STOREFRONT_PREFIX=` (empty) in the ignored `.env`. Leave the variable unset for `/index.php`.
+
 Use only the local overlay. No Cloudflare API key, account ID, zone ID or tunnel token belongs in the test package. The CLI loads `.env` from the working directory. Setting `VARNISH_PROJECT_DIR` relocates both local files. The environment label alone cannot validate a hostname.
 
 ## Accounts and privacy
@@ -53,6 +57,7 @@ Keep the accounts and the private `.env` file between runs. Playwright loads the
 npm run typecheck
 npm run test:portable -- --list --reporter=list
 npm run test:portable
+npm run test:worker
 npm run test:request -- --project=request:default --grep 'N03|N05|M01|G03'
 npm run test:request -- --grep 'S01|S04'
 ```
@@ -109,7 +114,8 @@ PW_CHANNEL=chrome npm test -- --grep 'W01 |W04 |K01 |K02 '
 ## Reading results
 
 - The HTTP adapter prefers `X-FPC-Cache-Status` and records `X-FPC-Reason`. On routes outside the Worker, it reads `CF-Cache-Status`. CDN revalidation means a cached object was reused. The report retains the original CDN status. Direct Magento Varnish responses can supply `X-Magento-Cache-Debug`. Age alone cannot identify which cache served the response. See [Cloudflare cache responses](https://developers.cloudflare.com/cache/concepts/cache-responses/).
-- M03 accepts HTTP 200 or 404 for `/sitemap.xml`. Confirm that the sitemap is published before interpreting a pass as coverage of an XML response.
+- CF01–CF04 check cookies on public HTML, isolation of `private_content_version`, GraphQL POST and private routes. CF05–CF07 check individual tracking parameters, a bare `?` and trailing slashes on product URLs. CF08 checks that `/robots.txt` sets no cookies on MISS or HIT.
+- M03 accepts HTTP 200 or 404 for `/sitemap.xml`. CF09 expects cookie-free sitemap XML on both requests and skips if both return 404.
 - Unique `_vt` parameters isolate cold objects without purging. Compare the recorded Cloudflare locations before drawing conclusions about repeated HITs. Real paths without a unique parameter, especially M02, can already be warm.
 - H05, B01 and M02 require cookie-free cacheable responses.
 - Some upstream assertions deliberately express Varnish policy. For example, N07 expects HEAD to warm GET and R01 expects one MISS for simultaneous requests. Check the intended Worker behavior before treating a mismatch as a defect.
@@ -130,6 +136,6 @@ The upstream D01–D03 scenarios would need controlled catalog changes and inval
 
 ## Provenance
 
-Adapted by Studio Raz from [Elgentos Magento 2 Varnish Extended, commit bfdc02b](https://github.com/elgentos/magento2-varnish-extended/tree/bfdc02ba814c788f3452c8111dc4b2425c09fecf/tests/playwright). The standalone test package uses the upstream [Open Software License 3.0](LICENSE.txt).
+Studio Raz adapted 66 cases from [Elgentos Magento 2 Varnish Extended, commit bfdc02b](https://github.com/elgentos/magento2-varnish-extended/tree/bfdc02ba814c788f3452c8111dc4b2425c09fecf/tests/playwright). The nine Cloudflare Worker checks (CF01–CF09) live separately in [11-worker.spec.ts](specs/request/11-worker.spec.ts). The standalone test package uses the upstream [Open Software License 3.0](LICENSE.txt).
 
 The request and browser specs preserve upstream IDs. The local runner replaces Varnish preflight, CLI fixtures and destructive projects with a local overlay, provided customers and a compact reporter. The adapter handles Cloudflare status headers. E01–E05 run without Varnish-specific expected failures. Browser contexts verify TLS and V02 waits for Luma to enable the button. W01, W04, K01 and K02 use the Worker status headers and the optional setup above. When refreshing upstream, compare the pinned files before replacing the adapter or changing expected results.

@@ -153,7 +153,11 @@ function shouldBypassPath(pathname, config) {
     const lower = pathname.toLowerCase();
 
     // Store codes, mixed case and bare paths with query strings can miss the edge routes.
-    if (/\/(?:customer|checkout|catalogsearch|rest)(?:\/|$)/.test(lower)) return true;
+    if (/\/(?:customer|checkout|catalogsearch|rest|wishlist|loginascustomer)(?:\/|$)/.test(lower)) return true;
+    if (/\/page_cache\/block\/render(?:\/|$)/.test(lower)) return true;
+
+    // Keep root endpoints distinct from storefront paths such as /bath/soap/.
+    if (/^\/(?:index\.php\/)?soap\//.test(lower) || lower === '/sitemap.xml') return true;
 
     // Static files — CF CDN handles natively (VCL line 91-93)
     if (/^\/(pub\/)?(media|static)\//.test(lower)) return true;

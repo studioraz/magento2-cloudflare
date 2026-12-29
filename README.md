@@ -189,7 +189,7 @@ Changes apply without redeploying the Worker.
 
 | Setting | Default | Description |
 |---|---|---|
-| Built-in Bypass Routes | Automatic | Shows exclusions for the Admin path, customer accounts, checkout, catalog search, static files, media, Cloudflare services, health checks and REST. |
+| Built-in Bypass Routes | Automatic | Shows exclusions for Admin, accounts, checkout, catalog search, wishlists, Login as Customer, private blocks, static files, media, Cloudflare services, health checks, REST, SOAP and `/sitemap.xml`. |
 | Additional Bypass Routes | Not set | Enter one path per row. After redeployment, matching requests bypass the Worker on each selected domain and its subdomains. |
 
 ## How It Works
@@ -265,9 +265,9 @@ The Worker ignores over 50 marketing parameters, including `gad_campaignid`, whe
 
 Open **Default Config → Cloudflare Cache → Worker Routes**. Magento excludes the actual Admin path on every selected domain and its subdomains, even when the Admin runs on a private host. A dedicated Admin hostname also gets a full-host exclusion in its own selected zone. Protect the Admin at the origin. A bypass route does not restrict access.
 
-**Before deploying**, check the [Cloudflare Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/) in each selected zone. They still apply when a request skips the Worker. Exclude Admin, account and checkout pages from any rule that forces caching or ignores the store's cache headers.
+**Before deploying**, check the [Cloudflare Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/) in each selected zone. They still apply when a request skips the Worker. Exclude Admin and private requests, including accounts, checkout, wishlists, Login as Customer and private blocks, from any rule that forces caching or ignores the store's cache headers.
 
-Customer accounts, checkout and catalog search follow each storefront's base path, URL rewrite setting and store code. For example, with URL rewrites enabled the cart uses `/checkout/cart/`. With rewrites disabled it uses `/index.php/checkout/cart/`. Magento generates the form each storefront uses. Direct paths such as `/media/*`, `/rest/*` and your custom entries stay literal.
+Customer accounts, checkout, catalog search, wishlists (`/wishlist` and `/wishlist/*`), Login as Customer (`/loginascustomer/*`) and private blocks (`/page_cache/block/render/*`) follow each storefront's base path, URL rewrite setting and store code. For example, with URL rewrites enabled the cart uses `/checkout/cart/`. With rewrites disabled it uses `/index.php/checkout/cart/`. Magento generates the form each storefront uses. Direct paths such as `/media/*`, `/rest/*`, `/soap/*` and `/sitemap.xml` stay at the domain root. Custom entries stay literal.
 
 Under **Additional Bypass Routes**, click **Add Route** and enter one path per row. Use **Delete** to remove a row. Omit the hostname, query string and fragment. Paths are case-sensitive. Only a final wildcard is allowed. A site-wide wildcard is rejected.
 
@@ -283,11 +283,11 @@ Existing **Additional Bypass Paths** appear in the same table. Magento converts 
 
 <img width="1722" height="792" alt="Screenshot 2026-04-02 at 00 07 42" src="https://github.com/user-attachments/assets/7cd66c65-baf0-43f4-b710-394460d15ee4" />
 
-Cloudflare compares the full URL including the query string. Alternate paths such as `/checkout?step=1` may still reach the Worker. It skips caching for account, checkout, search and REST paths. Magento clears the customer vary cookie on logout even when Cloudflare skips the Worker.
+Cloudflare compares the full URL including the query string. Requests such as `/checkout?step=1`, `/wishlist?ref=email` and `/sitemap.xml?v=2` may still reach the Worker. The Worker skips cache lookup and storage for these requests. Magento clears the customer vary cookie on logout even when Cloudflare skips the Worker.
 
 The Worker caches GraphQL GET responses when Magento marks them public and supplies cache tags. Store, currency and customer context separate cache entries. If a request includes `X-Magento-Cache-Id`, Magento must return the same ID. Private queries, POST requests and authenticated requests without a cache ID bypass caching. Adding `/graphql` to the bypass routes also disables caching of public GraphQL queries.
 
-Sitemap filenames and locations vary by store, and `/robots.txt` can be cached when the origin permits it. Add a custom route if either file should skip the Worker.
+The built-in sitemap route matches only `/sitemap.xml`. For other locations such as `/sitemap_index.xml`, add an **Additional Bypass Route** if needed. The Worker can still cache `/robots.txt` when the origin permits it.
 
 ### Magento home page speed
 

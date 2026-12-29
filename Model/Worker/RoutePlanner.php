@@ -19,11 +19,16 @@ class RoutePlanner
         '/health_check.php',
         '/pub/health_check.php',
         '/rest/*',
+        '/soap/*',
+        '/sitemap.xml',
     ];
     private const STOREFRONT_PATHS = [
         '/customer', '/customer/*',
         '/checkout', '/checkout/*',
         '/catalogsearch', '/catalogsearch/*',
+        '/wishlist', '/wishlist/*',
+        '/loginascustomer/*',
+        '/page_cache/block/render/*',
     ];
 
     /**

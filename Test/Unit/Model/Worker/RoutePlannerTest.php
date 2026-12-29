@@ -46,9 +46,11 @@ class RoutePlannerTest extends TestCase
         $expectedPatterns = [
             '/static/*', '/media/*', '/pub/static/*', '/pub/media/*', '/cdn-cgi/*', '/rest/*', '/api/*', '/feeds/*',
             '/shop/control-panel*', '/runtime*', '/cache*', '/api', '/feeds',
-            '/health_check.php', '/pub/health_check.php',
+            '/health_check.php', '/pub/health_check.php', '/soap/*', '/sitemap.xml',
             '/customer', '/customer/*', '/checkout', '/checkout/*', '/catalogsearch', '/catalogsearch/*',
+            '/wishlist', '/wishlist/*', '/loginascustomer/*', '/page_cache/block/render/*',
         ];
+        self::assertCount(2 * (count($expectedPatterns) + 1), $routes);
         foreach (['example.com', '*.example.com'] as $host) {
             foreach ($expectedPatterns as $pattern) {
                 self::assertArrayHasKey($host . $pattern, $routes);
@@ -88,18 +90,26 @@ class RoutePlannerTest extends TestCase
         );
         self::assertSame(['/shop/en'], $config->getStorefrontPrefixes('example.org'));
         self::assertSame(['/index.php'], $config->getStorefrontPrefixes('example.com'));
-        $plan = (new RoutePlanner())->plan(
-            'example.com', 'magento-fpc', 'private.test', '/index.php/admin', false, '/feeds',
-            $config->getStorefrontPrefixes('example.com')
-        );
-        foreach (['example.com', '*.example.com'] as $host) {
-            foreach (['/admin*', '/customer/*', '/checkout/*', '/catalogsearch/*'] as $path) {
-                self::assertArrayHasKey($host . '/index.php' . $path, $plan);
-                self::assertArrayNotHasKey($host . $path, $plan);
-            }
-            foreach (['/feeds/*', '/media/*', '/rest/*'] as $path) {
-                self::assertArrayHasKey($host . $path, $plan);
-                self::assertArrayNotHasKey($host . '/index.php' . $path, $plan);
+        $storefrontPaths = [
+            '/customer/*', '/checkout/*', '/catalogsearch/*', '/wishlist', '/wishlist/*',
+            '/loginascustomer/*', '/page_cache/block/render/*',
+        ];
+        foreach (['example.com' => '/index.php', 'example.org' => '/shop/en'] as $domain => $prefix) {
+            $plan = (new RoutePlanner())->plan(
+                $domain, 'magento-fpc', 'private.test', '/index.php/admin', false, '/feeds',
+                $config->getStorefrontPrefixes($domain)
+            );
+            foreach ([$domain, '*.' . $domain] as $host) {
+                self::assertArrayHasKey($host . '/index.php/admin*', $plan);
+                self::assertArrayNotHasKey($host . '/admin*', $plan);
+                foreach ($storefrontPaths as $path) {
+                    self::assertArrayHasKey($host . $prefix . $path, $plan);
+                    self::assertArrayNotHasKey($host . $path, $plan);
+                }
+                foreach (['/feeds/*', '/media/*', '/rest/*', '/soap/*', '/sitemap.xml'] as $path) {
+                    self::assertArrayHasKey($host . $path, $plan);
+                    self::assertArrayNotHasKey($host . $prefix . $path, $plan);
+                }
             }
         }
     }

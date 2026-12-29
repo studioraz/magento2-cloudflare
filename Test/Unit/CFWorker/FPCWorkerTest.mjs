@@ -44,9 +44,20 @@ function sessionResponse(status = 200) {
 }
 
 const dynamicRequests = [
-    { path: '/loginascustomer/login/index/?secret=test-secret&utm_source=test', env: { BYPASS_PATHS: '/loginascustomer' } },
-    { path: '/en/loginascustomer/login/index/?secret=test-secret', env: { BYPASS_PATHS: '/loginascustomer' } },
-    { path: '/LoginAsCustomer/login/index/?secret=test-secret', env: { BYPASS_PATHS: '/loginascustomer' } },
+    { path: '/loginascustomer/login/index/?secret=test-secret&utm_source=test' },
+    { path: '/en/loginascustomer/login/index/?secret=test-secret' },
+    { path: '/LoginAsCustomer/login/index/?secret=test-secret' },
+    { path: '/wishlist' },
+    { path: '/wishlist?utm_source=test' },
+    { path: '/wishlist/index/index/' },
+    { path: '/index.php/en/wishlist/' },
+    { path: '/page_cache/block/render/?blocks=cart&version=12345' },
+    { path: '/shop/en/page_cache/block/render?version=12345' },
+    { path: '/soap/default?wsdl&services=catalogProductRepositoryV1' },
+    { path: '/index.php/soap/default?wsdl' },
+    { path: '/sitemap.xml' },
+    { path: '/sitemap.xml?version=2', method: 'HEAD' },
+    { path: '/en/legacy/private-data/', env: { BYPASS_PATHS: '/legacy/private' } },
     { path: '/customer/section/load/?sections=loggedAsCustomer' },
     { path: '/customer/account/index/', method: 'HEAD' },
     { path: '/checkout/cart/' },
@@ -416,8 +427,11 @@ for (const headers of [
     });
 }
 
-for (const path of ['/', '/category/', '/product.html', '/robots.txt', '/customer-service', '/checkout-guide', '/catalogsearch-tips',
-    '/graphql']) {
+for (const path of [
+    '/', '/category/', '/product.html', '/robots.txt', '/customer-service', '/checkout-guide', '/catalogsearch-tips',
+    '/wishlist-guide', '/loginascustomer-info', '/page_cache/block/rendered/', '/bath/soap/', '/sitemap.html',
+    '/sitemap.xml.bak', '/graphql',
+]) {
     test(`${path} caches by activation and vary cookie after Magento enables Cloudflare FPC`, async (t) => {
         const stored = new Map();
         const fetchMock = t.mock.method(globalThis, 'fetch', async (incoming, options) => {

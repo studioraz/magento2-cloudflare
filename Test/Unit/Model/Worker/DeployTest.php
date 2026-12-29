@@ -68,9 +68,10 @@ class DeployTest extends TestCase
                     $bindings = array_column($metadata['bindings'], 'text', 'name');
                     self::assertSame('/runtime-only', $bindings['BYPASS_PATHS']);
                     self::assertArrayNotHasKey('ADMIN_PATH', $bindings);
+                    $bypassPaths = ['/shop/control-panel*', ...RoutePlanner::defaultPatterns([''])];
                     foreach ($expectedZones as $id => $domain) {
                         foreach ([$domain, '*.' . $domain] as $host) {
-                            foreach (['/shop/control-panel*', '/customer/*', '/checkout/*', '/catalogsearch/*'] as $path) {
+                            foreach ($bypassPaths as $path) {
                                 $route = $routes['/zones/' . $id . '/workers/routes'][$host . $path] ?? null;
                                 self::assertNotNull($route, 'Bypass routes must exist before Worker upload.');
                                 self::assertArrayNotHasKey('script', $route);

@@ -116,6 +116,16 @@ class CacheConfig extends \SR\Gateway\Model\Config\Config
         return $this->getValue(self::KEY_API_URL, self::DEFAULT_PATH_GROUP);
     }
 
+    /** The Gateway logger and file handler read Debug through the generic config interface. */
+    public function getValue(string $field, ?string $group = null, $storeId = null)
+    {
+        if ($field === self::KEY_CONFIG_DEBUG && ($group ?: self::DEFAULT_PATH_GROUP) === self::DEFAULT_PATH_GROUP) {
+            return $this->getGlobalValue($field);
+        }
+
+        return parent::getValue($field, $group, $storeId);
+    }
+
     public function isDebugEnabled(): bool
     {
         return (bool) $this->getValue(self::KEY_CONFIG_DEBUG, self::DEFAULT_PATH_GROUP);

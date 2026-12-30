@@ -78,6 +78,48 @@ class CloudflareApiTest extends TestCase
         ], $paths);
     }
 
+    public function testPreviewCredentialsAreUsedOnlyForTheRequestedReadsAndNeverLogged(): void
+    {
+        $draft = str_repeat('b', 32);
+        $http = $this->createMock(CurlAdapter::class);
+        $requests = [];
+        $http->expects(self::exactly(3))->method('write')->willReturnCallback(
+            static function (string $method, string $url, string $version, array $headers) use (&$requests): string {
+                self::assertSame('GET', $method);
+                self::assertStringNotContainsString('draft-token', $url);
+                $requests[] = [$url, $headers[0]];
+                return '';
+            }
+        );
+        $verified = $this->buildResponse(['success' => true, 'result' => ['status' => 'active']]);
+        $http->method('singleExec')->willReturn(
+            $verified,
+            $this->buildResponse(['success' => true, 'result' => []]),
+            $verified
+        );
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::exactly(3))->method('debug')->willReturnCallback(
+            static function (string $message) use ($draft): void {
+                self::assertStringNotContainsString('draft-token', $message);
+                self::assertStringNotContainsString($draft, $message);
+            }
+        );
+        $limiter = $this->createMock(Limiter::class);
+        $limiter->expects(self::exactly(3))->method('reserve')->with(false);
+        $api = $this->createApi($http, $logger, limiter: $limiter);
+        $api->verifyToken($draft, 'draft-token');
+        self::assertSame([], $api->getZones($draft, 'draft-token'));
+        $api->verifyToken();
+
+        self::assertStringEndsWith('/accounts/' . $draft . '/tokens/verify', $requests[0][0]);
+        self::assertStringContainsString('account.id=' . $draft, $requests[1][0]);
+        self::assertStringEndsWith('/accounts/' . self::ACCOUNT . '/tokens/verify', $requests[2][0]);
+        self::assertSame(
+            ['Authorization: Bearer draft-token', 'Authorization: Bearer draft-token', 'Authorization: Bearer test-token'],
+            array_column($requests, 1)
+        );
+    }
+
     public function testGetsEveryPageForTheConfiguredAccount(): void
     {
         $first = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -210,11 +252,11 @@ class CloudflareApiTest extends TestCase
         ?Limiter $limiter = null
     ): CloudflareApi
     {
-        $config = $this->createMock(CacheConfig::class);
+        $config = $this->createStub(CacheConfig::class);
         $config->method('getAccountId')->willReturn(self::ACCOUNT);
         $config->method('getApiToken')->willReturn($token);
         $config->method('getWorkerName')->willReturn('magento-fpc');
-        $factory = $this->createMock(CurlAdapterFactory::class);
+        $factory = $this->createStub(CurlAdapterFactory::class);
         $factory->method('create')->willReturn($client);
         return new CloudflareApi(
             $config,

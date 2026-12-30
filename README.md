@@ -44,7 +44,7 @@ Developed and maintained by [Studio Raz](https://studioraz.co.il/) and released 
 
 ### Full-Page Cache
 
-- Test API credentials and deploy one Worker to selected zones from Magento Admin.
+- Validate API credentials and review accessible zones before saving, then deploy one Worker to the selected zones.
 - Switch to Cloudflare CDN after a successful deployment and return to a configured Varnish installation after deleting the Worker.
 - See which changes require a manual Worker deployment and check whether the active Worker matches the saved settings.
 - Clear affected pages in the background so store staff can continue working while Cloudflare processes changes.
@@ -140,21 +140,24 @@ The **Full Page Cache** summary shows the same global values in **Default Config
 
 **Cloudflare Cache** is **Active** when Magento uses Cloudflare CDN and Full Page Cache is enabled in Cache Management. It is **Inactive** when another application is selected or Full Page Cache is disabled. **Worker Configuration** separately compares the saved settings with the deployed Worker. For example, after a TTL change the cache can stay **Active** while the Worker shows **Redeployment Required**. [Apply saved Worker changes](#applying-saved-worker-changes) to update it.
 
-The **Active deployment** section shows the deployment time and version. Click **Copy Version ID** to copy the full ID. In **Default Config**, the **Full Page Cache** summary also contains **Test Credentials**, **Start Deploy** and **Delete Worker**. At Website scope the summary is read-only.
+The **Active deployment** section shows the deployment time and version. Click **Copy Version ID** to copy the full ID. In **Default Config**, the **Full Page Cache** summary also contains **Start Deploy** and **Delete Worker**. At Website scope the summary is read-only.
 
-Use **Default Config** for credentials, the Worker, routes and purge settings. **Debug** also supports Website scope.
+Use **Default Config** for credentials, diagnostics, the Worker, routes and purge settings. **Debug** applies to all websites. Magento ignores previous website overrides for this field.
 
 | Group | Setting | Default | Description |
 |---|---|---|---|
-| Cloudflare Account and Logging | Account ID | Not set | Cloudflare Account ID from the dashboard. |
-| Cloudflare Account and Logging | API Token | Not set | Cloudflare account or user token for deployment, routes, and purge. Stored encrypted. |
-| Cloudflare Account and Logging | Debug | No | Enables module diagnostics in `var/log/srcloudflarecache.log`. Credentials are excluded. |
+| Cloudflare Account Credentials | Account ID | Not set | Cloudflare Account ID from the dashboard. |
+| Cloudflare Account Credentials | API Token | Not set | Cloudflare account or user token for deployment, routes, and purge. Stored encrypted. |
+| Cloudflare Account Credentials | Validate Credentials | — | Check the entered account and token and preview available zones before saving. |
+| Cloudflare Account Credentials | Debug | No | Enables module diagnostics in `var/log/srcloudflarecache.log`. Credentials are excluded. |
 | Worker Configuration | Worker Name | `magento-fpc` | Name of the shared Worker. Choose it before the first deployment. |
 | Worker Configuration | Worker Debug Mode | No | Adds diagnostic headers to Worker responses. |
 | Worker Configuration | Enable caching of 404 responses | Yes | Cache public storefront Page Not Found responses for the global **TTL for public content**. Select **No** to skip both previously cached and new 404s after deployment. |
 | Worker Configuration | Worker Zones | All accessible zones | Select which zones the shared Worker serves. |
 
-**Test Credentials** loads the zone IDs and domains and checks Cache Purge permissions for the saved selection. **Select All** is enabled by default and includes newly discovered zones. Save changes to the account, token, or zone selection and test the credentials before deploying to unverified zones.
+Click **Validate Credentials** below **API Token**. Magento checks the values in the form. Leave the masked token unchanged to use the saved token. The result appears below the button and **Worker Zones** lists accessible zones. Editing either field clears the result. Validation does not save credentials, change the active zones or purge the cache.
+
+**Select All** is enabled by default and includes newly discovered zones. Review the selection and click **Save Config**. You can then click **Start Deploy** directly. Magento checks the saved token, zone access and Cache Purge permissions before changing routes or uploading the Worker.
 
 **Start Deploy** switches the global caching application to **Cloudflare CDN** in `app/etc/env.php` after the Worker deployment and all selected routes succeed. **Delete Worker** switches from **Cloudflare CDN** to **Varnish** after Cloudflare confirms the Worker is absent. The switch requires permission to edit Magento System configuration and a writable `app/etc/env.php`. Varnish needs to be configured in the target environment before switching back.
 
@@ -162,11 +165,11 @@ After either switch, Magento updates its system configuration hash automatically
 
 While Cloudflare CDN is active, Magento keeps purging deselected zones until route cleanup confirms that their routes no longer invoke the Worker. When the last zone is cleared, **Start Deploy** switches to Varnish after successful route cleanup.
 
-If **Test Credentials** reports an unavailable Zone ID, verify in Cloudflare that the zone was deleted. After confirmation, use **Forget deleted zone** on that row to remove its saved selection and route records. The consumer skips pending jobs for the removed zone. The shared Worker keeps serving the other zones. If the zone still exists, restore the token's access to it.
+If **Worker Zones** shows an unavailable Zone ID for the saved account, verify in Cloudflare that the zone was deleted. After confirmation, use **Forget deleted zone** on that row to remove its saved selection and route records. The consumer skips pending jobs for the removed zone. The shared Worker keeps serving the other zones. If the zone still exists, restore the token's access to it.
 
 *Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Purge Configuration*
 
-Changes apply without redeploying the Worker.
+**For advanced users only.** Leave these settings unchanged unless you understand how they affect cache purges and Cloudflare API usage. Changes apply without redeploying the Worker.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -180,10 +183,10 @@ Changes apply without redeploying the Worker.
 - [Cloudflare Pro](https://developers.cloudflare.com/cache/how-to/purge-cache/#availability-and-limits) shares one allowance across all Pro zones in an account for tag, hostname, prefix and full purges and their corresponding invalidations. Other plans have separate allowances. Magento uses one bucket for the entire installation. Reduce the rate and burst if other tools purge these zones or a zone has a lower limit.
 - Each request targets one zone and costs one token for [up to 100 tags](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-tags/#cache-tag-limits). The same tags sent to two zones cost two tokens. An empty bucket refills in five seconds without traffic.
 - Each queue sends one request at a time. While tokens remain, it can send the next request as soon as the previous one finishes. Fast responses let the queue briefly exceed 5 requests per second. Slow responses can reduce throughput below that rate.
-- Each purge retry uses another token. Token checks, zone lookups and Worker deployments leave the purge bucket unchanged.
+- Each purge retry uses another token. Credential validation, zone lookups and Worker uploads leave the purge bucket unchanged.
 - Magento limits all module requests, including retries, to 200 per second across all websites. Cloudflare may return HTTP 429 when you reach another [API limit](https://developers.cloudflare.com/fundamentals/api/reference/limits/) or when other clients share your quota or IP address.
 
-**Test Credentials** and the preflight check for **Start Deploy** send a test tag to each selected zone. These requests share the purge bucket with the queues. If Cloudflare returns HTTP 429, Magento pauses both purges and other API calls. Wait for the displayed interval before trying again.
+**Start Deploy** checks Cache Purge access by sending a randomly generated test tag to each selected zone. These requests share the purge bucket with the queues. If Cloudflare returns HTTP 429, Magento pauses both purges and other API calls. Wait for the displayed interval before trying again.
 
 *Admin panel — Stores → Configuration → StudioRaz → Cloudflare Cache → Worker Routes*
 
@@ -194,9 +197,7 @@ Changes apply without redeploying the Worker.
 
 ## How It Works
 
-Cloudflare serves cached storefront pages and sends cache misses to Magento. Magento tags cacheable responses and uses those tags to clear affected pages when store content changes. Matching checkout and customer account requests skip the Worker. The separate image optimization feature lets Cloudflare serve storefront images in a size and format appropriate for the shopper's browser.
-
-The Worker removes `Set-Cookie` from cacheable responses on both the first request (MISS) and subsequent requests (HIT). Requests that bypass the cache and responses that change the shopper's Magento cache context can still set cookies.
+Cloudflare serves cached pages and asks Magento for a fresh copy on a cache miss. Magento uses tags to clear affected pages when content changes. Checkout and customer account routes bypass the Worker. With image optimization enabled, Cloudflare also adapts images to the shopper's browser.
 
 ---
 
@@ -206,8 +207,8 @@ The module includes a Cloudflare Worker script (`CFWorker/FPC-worker.js`) that m
 
 ### Deployment Steps
 
-1. Create an account or user API token in Cloudflare with the required permissions. Save it with the **Account ID** under **Cloudflare Cache → Cloudflare Account and Logging** in Default Config.
-2. Click **Test Credentials** in the **Full Page Cache** summary at the top of the page. Review the zones under **Worker Configuration → Worker Zones**. To deploy to a subset, save the selection and run the test again.
+1. Create an account or user API token in Cloudflare with the required permissions. Enter it with the **Account ID** under **Cloudflare Cache → Cloudflare Account Credentials** in Default Config.
+2. Click **Validate Credentials** below **API Token** and check the result. Select the zones under **Worker Configuration → Worker Zones**.
 3. Choose whether to enable **Worker Debug Mode**, add any extra exclusions under **Worker Routes**, and save the configuration.
 4. Return to the **Full Page Cache** summary and click **Start Deploy** to configure the Worker and activate Cloudflare CDN. Check the result for each zone and review the active version and current cache engine.
 
@@ -221,7 +222,7 @@ Before each subsequent upload, Magento reads the current observability settings 
 
 ### Applying saved Worker changes
 
-Saving configuration never deploys the Worker. In **Default Config**, save any changes and click **Start Deploy** in the **Full Page Cache** summary at the top of **Cloudflare Cache**. If the button is disabled after changing zones, run **Test Credentials** with the saved selection first.
+Saving configuration never deploys the Worker. In **Default Config**, save any changes and click **Start Deploy** in the **Full Page Cache** summary at the top of **Cloudflare Cache**.
 
 Hover over the help icon beside a setting to see when it requires a Worker redeployment. For zones, use the icon next to **Select All**. **System → Full Page Cache → TTL for public content** shows the Worker reminder only when the selected application is Cloudflare CDN.
 
@@ -234,7 +235,7 @@ Magento shows a warning after you save changed deployment settings. Other admini
 | Deployment Incomplete | Check the error and retry the failed operation. Some routes or Worker settings may already have changed. |
 | Not Verified | Magento cannot confirm a match. For a Worker deployed before this feature was installed, the next successful manual deployment establishes the comparison. Check access and any external changes first. |
 | Not Deployed | Complete the initial deployment steps above. |
-| No Zones Selected | Select and verify zones if you want to resume using the Worker. |
+| No Zones Selected | Select zones, save the configuration and click **Start Deploy** to resume using the Worker. |
 | Not Configured | Save the account ID and API token in **Default Config**. |
 | Unsaved Changes | Save the edited credentials or Worker name to check the new configuration. |
 
@@ -286,6 +287,8 @@ Existing **Additional Bypass Paths** appear in the same table. Magento converts 
 Cloudflare compares the full URL including the query string. Requests such as `/checkout?step=1`, `/wishlist?ref=email` and `/sitemap.xml?v=2` may still reach the Worker. The Worker skips cache lookup and storage for these requests. Magento clears the customer vary cookie on logout even when Cloudflare skips the Worker.
 
 The Worker caches GraphQL GET responses when Magento marks them public and supplies cache tags. Store, currency and customer context separate cache entries. If a request includes `X-Magento-Cache-Id`, Magento must return the same ID. Private queries, POST requests and authenticated requests without a cache ID bypass caching. Adding `/graphql` to the bypass routes also disables caching of public GraphQL queries.
+
+The Worker removes `Set-Cookie` from cacheable responses on both the first request (MISS) and subsequent requests (HIT). Requests that bypass the cache and responses that change the shopper's Magento cache context can still set cookies.
 
 The built-in sitemap route matches only `/sitemap.xml`. For other locations such as `/sitemap_index.xml`, add an **Additional Bypass Route** if needed. The Worker can still cache `/robots.txt` when the origin permits it.
 
@@ -363,7 +366,7 @@ When enabled, Magento's local image cache generation is skipped entirely. Images
 
 **Cache is not being purged after product/category save**
 
-- Use **Test Credentials** to verify the account and zones. Make sure the API token has **Cache Purge** permission on each zone.
+- Use **Validate Credentials** to verify the account and list accessible zones. Make sure the API token has **Cache Purge** permission on each selected zone.
 - Confirm that Cloudflare is selected as the caching application in **Stores > Configuration > Advanced > System > Full Page Cache > Caching Application**.
 - Check `bin/magento queue:consumers:list` for registration. Verify running processes and successful `consumers_runner` entries in `cron_schedule`. Check the cron group and allowlist if no reader starts.
 - Inspect `var/log/srcloudflarecache.log` for starts, stops, fallback, pauses, recovered jobs and terminal errors even with Debug disabled. Enable Debug in Default Config for timing summaries and API diagnostics.

@@ -51,8 +51,8 @@
             </group>
 
             <group id="cache" translate="label" type="text" sortOrder="10"
-                   showInDefault="1" showInWebsite="1" showInStore="0">
-                <label>Cloudflare Account and Logging</label>
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Cloudflare Account Credentials</label>
 
                 <field id="account_id" translate="label comment" sortOrder="25" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0">
@@ -73,11 +73,18 @@
                         The same token is used for deployments, routes, and cache invalidation.]]></comment>
                 </field>
 
+                <field id="validate_credentials" translate="label comment" sortOrder="40" type="button"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Validate Credentials</label>
+                    <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\ValidateCredentials</frontend_model>
+                    <comment>Check the Account ID and API Token and load Worker Zones without saving changes. Start Deploy checks Cache Purge access for the saved zones.</comment>
+                </field>
+
                 <field id="debug" translate="label comment" sortOrder="100" type="select"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                       showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Debug</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                    <comment><![CDATA[Enables module diagnostics in <code>var/log/srcloudflarecache.log</code>. Credentials are excluded.]]></comment>
+                    <comment><![CDATA[Enables module diagnostics for all websites in <code>var/log/srcloudflarecache.log</code>. Credentials are excluded.]]></comment>
                 </field>
             </group>
 
@@ -111,7 +118,7 @@
                 <field id="worker_management" translate="label comment tooltip" sortOrder="30" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Worker Zones</label>
-                    <tooltip>Save the zone selection. In the Full Page Cache summary at the top of this page, click Test Credentials and then Start Deploy.</tooltip>
+                    <tooltip>Save the zone selection, then click Start Deploy in the Full Page Cache summary at the top of this page.</tooltip>
                     <comment>Choose where to deploy the shared Worker. Select All includes newly discovered zones.</comment>
                     <frontend_model>SR\Cloudflare\Block\Adminhtml\System\Config\Worker</frontend_model>
                     <backend_model>SR\Cloudflare\Model\System\Config\Backend\ZoneSelection</backend_model>
@@ -140,9 +147,11 @@
                 </field>
             </group>
 
-            <group id="purge" translate="label" type="text" sortOrder="40"
+            <group id="purge" translate="label comment" type="text" sortOrder="40"
                    showInDefault="1" showInWebsite="0" showInStore="0">
                 <label>Purge Configuration</label>
+                <comment><![CDATA[<strong>For advanced users only.</strong> Leave these settings unchanged unless you understand how they affect cache purges and Cloudflare API usage.]]></comment>
+
                 <field id="purge_batch_size" translate="label comment" sortOrder="110" type="text"
                        showInDefault="1" showInWebsite="0" showInStore="0" canRestore="1">
                     <label>Purge Batch Size</label>

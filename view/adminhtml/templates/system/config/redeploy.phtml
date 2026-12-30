@@ -1,9 +1,11 @@
 <?php
+/** @var \Magento\Framework\View\Element\Message\Renderer\BlockRenderer\Template $block */
 /** @var \Magento\Framework\Escaper $escaper */
+$inCloudflareCache = $block->getRequest()->getParam('section') === \SR\Cloudflare\Config\CacheConfig::EXT_ALIAS;
 ?>
 <span data-role="sr-cloudflare-redeploy">
     <strong><?= $escaper->escapeHtml(__('Worker redeployment required.')) ?></strong>
-    <?= $escaper->escapeHtml(__(
-        'Magento saved your changes. In Default Config, open Cloudflare Cache and click Start Deploy in the Full Page Cache summary at the top of the page.'
-    )) ?>
+    <?= $escaper->escapeHtml($inCloudflareCache
+        ? __('Click Start Deploy in the Full Page Cache summary to apply your saved changes.')
+        : __('Open Cloudflare Cache and click Start Deploy in the Full Page Cache summary to apply your saved changes.')) ?>
 </span>

@@ -8,7 +8,6 @@ $isDefaultScope = $block->isDefaultScope();
 <section class="sr-cloudflare-summary" aria-labelledby="sr-cloudflare-summary-title"
          data-mage-init='{"SR_Cloudflare/js/worker": {}}'
          <?php if ($isDefaultScope): ?>
-         data-verify-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/verify')) ?>"
          data-deploy-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/deploy')) ?>"
          data-delete-url="<?= $escaper->escapeUrl($block->getUrl('srcloudflare/worker/delete')) ?>"
          <?php endif; ?>
@@ -63,10 +62,6 @@ $isDefaultScope = $block->isDefaultScope();
         </div>
         <?php if ($isDefaultScope): ?>
             <div class="sr-cloudflare-summary__actions">
-                <button type="button" class="action-default" data-action="verify"
-                        title="<?= $escaper->escapeHtmlAttr(__('Check access to the saved zones and refresh the zone list.')) ?>">
-                    <span><?= $escaper->escapeHtml(__('Test Credentials')) ?></span>
-                </button>
                 <button type="button" class="action-primary" data-action="deploy" disabled
                         title="<?= $escaper->escapeHtmlAttr(__('Apply the saved Worker configuration to the selected zones.')) ?>">
                     <span><?= $escaper->escapeHtml(__('Start Deploy')) ?></span>

@@ -43,7 +43,7 @@ class ZoneDirectory
         $zones = $saved === null ? array_fill_keys($selected ?? [], true) : $this->getSelectedZones($saved);
         $zones += $this->getZonesWithManagedRoutes();
         if (!$zones && $selected === null && $saved === null) {
-            throw new LocalizedException(__('Test Cloudflare credentials to load the zone list.'));
+            throw new LocalizedException(__('Open Cloudflare Cache in Default Config to load the saved account’s zones.'));
         }
         return array_keys($zones);
     }

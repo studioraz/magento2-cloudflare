@@ -47,6 +47,14 @@ class Status extends Action implements HttpPostActionInterface
         }
 
         $zones = $this->zones->getSavedZones();
+        // A newly saved account or token has no directory yet. Never reuse a browser preview.
+        if (!$zones || $this->zones->getUnavailableZoneIds($zones)) {
+            try {
+                $zones = $this->zones->refresh();
+            } catch (CloudflareApiException $exception) {
+                $data['zoneError'] = $exception->getMessage();
+            }
+        }
         $data += [
             'zones' => $zones,
             'unavailableZoneIds' => $zones === null ? [] : $this->zones->getUnavailableZoneIds($zones),

@@ -111,13 +111,20 @@ class DeployTest extends TestCase
 
         $config = $this->createStub(CacheConfig::class);
         $config->method('getAccountId')->willReturn('test');
+        $config->method('getApiToken')->willReturn('saved-token');
         $config->method('getWorkerName')->willReturn('magento-fpc');
         $config->method('getSelectedZoneIds')->willReturn($selection);
         $config->method('getLegacyBypassPaths')->willReturn(['/runtime-only']);
         $config->method('getWorkerRouteBypassPaths')->willReturn('/route-only', '/route-only', '');
         $config->method('getStorefrontPrefixes')->willReturn(['']);
         $state = [];
-        $deploy = $this->createDeployment($api, $config, $state);
+        $checks = $expectedZones === [] ? 0 : 3;
+        $api->expects(self::exactly($checks))->method('verifyToken')->with();
+        $credentials = $this->createMock(Credentials::class);
+        $credentials->expects(self::exactly($checks))->method('checkPurge')->with($expectedZones);
+        $engine = $this->createStub(CacheEngine::class);
+        $engine->method('isAllowed')->willReturn(true);
+        $deploy = $this->createDeployment($api, $config, $state, $credentials, $engine);
         if ($expectedZones === []) {
             $this->expectException(LocalizedException::class);
             $this->expectExceptionMessage($selection === []
@@ -127,6 +134,7 @@ class DeployTest extends TestCase
             return;
         }
 
+        self::assertTrue($deploy->canDeploy());
         $result = $deploy->execute();
         self::assertSame($availableZones, $result['zones']);
         self::assertSame(array_values($expectedZones), array_keys($result['results']));
@@ -227,7 +235,6 @@ class DeployTest extends TestCase
             $request->willReturn($response);
         }
         $credentials = $this->createMock(Credentials::class);
-        $credentials->method('canDeploy')->willReturn(true);
         $credentials->expects(self::never())->method('checkPurge');
         $engine = $this->createMock(CacheEngine::class);
         $engine->expects(self::never())->method('enableCloudflare');
@@ -279,7 +286,6 @@ class DeployTest extends TestCase
         $config->method('getAccountId')->willReturn('test');
         $config->method('getWorkerName')->willReturn('magento-fpc');
         $credentials = $this->createMock(Credentials::class);
-        $credentials->method('canDeploy')->willReturn(true);
         $credentials->expects(self::never())->method('checkPurge');
         $state = ['worker' => 'magento-fpc', 'routes' => []];
 
@@ -490,21 +496,49 @@ class DeployTest extends TestCase
         $this->createDeployment($api, $config, $state)->execute();
     }
 
-    public function testDoesNotModifyCloudflareWithoutACompletedCredentialsTest(): void
+    public function testDoesNotModifyCloudflareWhenSavedTokenFailsPreflight(): void
     {
         $state = [];
-        $config = $this->createMock(CacheConfig::class);
+        $config = $this->createStub(CacheConfig::class);
         $api = $this->createMock(CloudflareApi::class);
         $api->method('getZones')->willReturn(['zone-a' => 'example.com']);
         $api->expects(self::never())->method('request');
-        $api->expects(self::never())->method('verifyToken');
+        $api->expects(self::once())->method('verifyToken')
+            ->willThrowException(new CloudflareApiException(__('Token expired.'), 401));
         $credentials = $this->createMock(Credentials::class);
-        $credentials->expects(self::once())->method('canDeploy')->with(['zone-a' => 'example.com'])->willReturn(false);
+        $credentials->expects(self::never())->method('checkPurge');
         $engine = $this->createMock(CacheEngine::class);
         $engine->expects(self::never())->method('enableCloudflare');
 
-        $this->expectExceptionMessage('Run Test Credentials');
+        $this->expectExceptionMessage('Token expired.');
         $this->createDeployment($api, $config, $state, $credentials, $engine)->execute();
+    }
+
+    public function testPurgeAccessFailurePreventsUploadingOrChangingRoutes(): void
+    {
+        $state = [];
+        $config = $this->createStub(CacheConfig::class);
+        $config->method('getWorkerName')->willReturn('magento-fpc');
+        $config->method('getStorefrontPrefixes')->willReturn(['']);
+        $api = $this->createMock(CloudflareApi::class);
+        $api->method('workerPath')->willReturn('/accounts/test/workers/scripts/magento-fpc');
+        $api->method('getZones')->willReturn(['zone-a' => 'example.com']);
+        $api->expects(self::once())->method('verifyToken');
+        $api->method('request')->willReturnCallback(static function (string $method, string $path): array {
+            if ($path === '/zones/zone-a/purge_cache') {
+                self::assertSame('POST', $method);
+                throw new CloudflareApiException(__('Forbidden.'), 403);
+            }
+            self::assertSame('GET', $method);
+            if (str_ends_with($path, '/settings')) {
+                throw new CloudflareApiException(__('Worker not found.'), 404);
+            }
+            return ['result' => []];
+        });
+        $engine = $this->createMock(CacheEngine::class);
+        $engine->expects(self::never())->method('enableCloudflare');
+        $this->expectExceptionMessage('Could not verify Cache Purge in example.com.');
+        $this->createDeployment($api, $config, $state, new Credentials($config, $api), $engine)->execute();
     }
 
     public function testBlocksDeployWhenSelectAllLosesAccessToAnExistingZone(): void
@@ -618,10 +652,7 @@ class DeployTest extends TestCase
             }
             return true;
         });
-        if ($credentials === null) {
-            $credentials = $this->createStub(Credentials::class);
-            $credentials->method('canDeploy')->willReturn(true);
-        }
+        $credentials ??= $this->createStub(Credentials::class);
         $api->method('getActiveDeployment')->willReturn(['versions' => ['version'], 'deployedAt' => '2026-01-01']);
 
         return new Deploy(

@@ -59,7 +59,9 @@ class Deploy
             return ($state['worker'] ?? null) === $this->config->getWorkerName();
         }
 
-        return $this->credentials->canDeploy($this->directory->getSavedZones() ?? []);
+        return $this->config->getAccountId() !== ''
+            && (bool) $this->config->getApiToken()
+            && $this->config->getSelectedZoneIds() !== [];
     }
 
     public function execute(): array
@@ -97,9 +99,7 @@ class Deploy
             $this->cacheEngine->assertWritable();
         }
         if ($zones !== []) {
-            if (!$this->credentials->canDeploy($availableZones)) {
-                throw new LocalizedException(__('Run Test Credentials for the saved account, token and zones before deploying.'));
-            }
+            // Validate the saved credentials on every deployment, independently of form previews.
             $this->api->verifyToken();
         }
 

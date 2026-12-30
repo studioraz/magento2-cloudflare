@@ -9,8 +9,9 @@ use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Exception\LocalizedException;
+use SR\Cloudflare\Config\CacheConfig;
+use SR\Cloudflare\Exception\CloudflareApiException;
 use SR\Cloudflare\Model\Worker\Credentials;
-use SR\Cloudflare\Model\Worker\Deploy as DeployWorker;
 use SR\Cloudflare\Model\ZoneDirectory;
 
 class Verify extends Action implements HttpPostActionInterface
@@ -22,7 +23,7 @@ class Verify extends Action implements HttpPostActionInterface
         private readonly JsonFactory $jsonFactory,
         private readonly Credentials $credentials,
         private readonly ZoneDirectory $zones,
-        private readonly DeployWorker $deployWorker
+        private readonly CacheConfig $config
     ) {
         parent::__construct($context);
     }
@@ -30,24 +31,27 @@ class Verify extends Action implements HttpPostActionInterface
     public function execute(): Json
     {
         $result = $this->jsonFactory->create();
+        $account = $this->getRequest()->getPostValue('account_id');
+        $token = $this->getRequest()->getPostValue('api_token');
+        if (!is_string($account) || !is_string($token)) {
+            return $result->setData(['error' => (string) __('Enter your Cloudflare Account ID and API token.')]);
+        }
         try {
-            $zones = $this->credentials->verify();
-            $verified = $this->credentials->canDeploy($zones);
+            $zones = $this->credentials->verify($account, $token);
+            $saved = $token === Credentials::TOKEN_MASK && strtolower(trim($account)) === $this->config->getAccountId();
             return $result->setData([
                 'zones' => $zones,
-                'unavailableZoneIds' => [],
-                'canDeploy' => $this->deployWorker->canDeploy(),
-                'message' => (string) ($verified
-                    ? __('Cloudflare token and Cache Purge verified for the selected zones.')
-                    : __('Cloudflare token verified. Select and save available zones, then test again before deploying.')),
+                'unavailableZoneIds' => $saved ? $this->zones->getUnavailableZoneIds($zones) : [],
             ]);
+        } catch (CloudflareApiException $exception) {
+            $message = match ($exception->getCode()) {
+                401, 403 => __('Access denied. Check the Account ID, API token and Zone Read permission.'),
+                429 => __('Cloudflare is limiting requests. Please try again later.'),
+                default => $exception->getMessage(),
+            };
+            return $result->setData(['error' => (string) $message]);
         } catch (LocalizedException $exception) {
-            $zones = $this->zones->getSavedZones();
-            return $result->setData([
-                'error' => $exception->getMessage(),
-                'zones' => $zones,
-                'unavailableZoneIds' => $zones === null ? [] : $this->zones->getUnavailableZoneIds($zones),
-            ]);
+            return $result->setData(['error' => $exception->getMessage()]);
         }
     }
 }

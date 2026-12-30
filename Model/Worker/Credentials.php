@@ -5,54 +5,39 @@ declare(strict_types=1);
 namespace SR\Cloudflare\Model\Worker;
 
 use Magento\Framework\Exception\LocalizedException;
-use Magento\Framework\FlagManager;
 use SR\Cloudflare\Config\CacheConfig;
 use SR\Cloudflare\Exception\CloudflareApiException;
 use SR\Cloudflare\Model\CloudflareApi;
-use SR\Cloudflare\Model\ZoneDirectory;
 
 class Credentials
 {
+    /** Magento's obscure field submits this mask when the stored value is unchanged. */
+    public const TOKEN_MASK = '******';
+
     public function __construct(
         private readonly CacheConfig $config,
-        private readonly CloudflareApi $api,
-        private readonly ZoneDirectory $directory,
-        private readonly FlagManager $flags
+        private readonly CloudflareApi $api
     ) {
     }
 
-    /** @return array<string, string> */
-    public function verify(): array
+    /**
+     * Preview only. Never publish draft zones to the purge directory.
+     *
+     * @return array<string, string>
+     */
+    public function verify(string $accountId, string $token): array
     {
-        $this->invalidate();
-        $this->api->verifyToken();
-        $available = $this->directory->refresh();
-        $this->directory->assertSelectedZonesAvailable($available);
-        $zones = $this->directory->getSelectedZones($available);
-        $this->checkPurge($zones);
-
-        if (!$this->flags->saveFlag($this->flagCode(), [
-            'token_hash' => $this->tokenHash(),
-            'zones' => array_keys($zones),
-        ])) {
-            throw new LocalizedException(__('Could not save the Cloudflare credentials verification.'));
+        $accountId = strtolower(trim($accountId));
+        if ($token === self::TOKEN_MASK) {
+            $token = (string) $this->config->getApiToken();
         }
+        $token = trim($token);
+        if ($token === '' || preg_match('/^\*+$/D', $token)) {
+            throw new LocalizedException(__('Enter a Cloudflare API token.'));
+        }
+        $this->api->verifyToken($accountId, $token);
 
-        return $available;
-    }
-
-    public function canDeploy(array $availableZones): bool
-    {
-        $zones = $this->directory->getSelectedZones($availableZones);
-        $verified = $this->flags->getFlagData($this->flagCode());
-        return $zones !== [] && ($verified['token_hash'] ?? null) === $this->tokenHash()
-            && $this->directory->getUnavailableZoneIds($availableZones) === []
-            && array_diff(array_keys($zones), $verified['zones'] ?? []) === [];
-    }
-
-    public function invalidate(): void
-    {
-        $this->flags->deleteFlag($this->flagCode());
+        return $this->api->getZones($accountId, $token);
     }
 
     public function checkPurge(array $zones): void
@@ -68,15 +53,5 @@ class Credentials
                 );
             }
         }
-    }
-
-    private function flagCode(): string
-    {
-        return $this->directory->getDeploymentKey() . '_verified';
-    }
-
-    private function tokenHash(): string
-    {
-        return hash('sha256', (string) $this->config->getApiToken());
     }
 }

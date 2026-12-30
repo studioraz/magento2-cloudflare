@@ -27,23 +27,23 @@ class CloudflareApi
     ) {
     }
 
-    public function verifyToken(): void
+    public function verifyToken(?string $account = null, ?string $token = null): void
     {
-        $accountVerifyPath = $this->accountPath() . '/tokens/verify';
-        $token = trim((string) $this->config->getApiToken());
+        $accountVerifyPath = $this->accountPath($account) . '/tokens/verify';
+        $token = trim($token ?? (string) $this->config->getApiToken());
 
         if (str_starts_with($token, 'cfut_')) {
-            $verification = $this->request('GET', self::USER_TOKEN_VERIFY_PATH);
+            $verification = $this->send('GET', self::USER_TOKEN_VERIFY_PATH, token: $token);
         } else {
             try {
-                $verification = $this->request('GET', $accountVerifyPath);
+                $verification = $this->send('GET', $accountVerifyPath, token: $token);
             } catch (CloudflareApiException $exception) {
                 // Legacy user and account API tokens have the same unprefixed format.
                 if ($exception->getCode() !== 401 || !preg_match('/^[A-Za-z0-9_-]{40}$/D', $token)) {
                     throw $exception;
                 }
 
-                $verification = $this->request('GET', self::USER_TOKEN_VERIFY_PATH);
+                $verification = $this->send('GET', self::USER_TOKEN_VERIFY_PATH, token: $token);
             }
         }
 
@@ -53,16 +53,16 @@ class CloudflareApi
     }
 
     /** @return array<string, string> Zone ID to domain */
-    public function getZones(): array
+    public function getZones(?string $account = null, ?string $token = null): array
     {
-        $account = $this->config->getAccountId();
-        $this->accountPath();
+        $account ??= $this->config->getAccountId();
+        $this->accountPath($account);
         $zones = [];
         $page = 1;
 
         do {
             $query = http_build_query(['account.id' => $account, 'page' => $page, 'per_page' => self::PAGE_SIZE]);
-            $response = $this->request('GET', '/zones?' . $query);
+            $response = $this->send('GET', '/zones?' . $query, token: $token);
             $results = $response['result'] ?? null;
             if (!is_array($results)) {
                 throw new CloudflareApiException(__('Cloudflare returned an invalid zone list.'));
@@ -134,9 +134,9 @@ class CloudflareApi
         return $this->send($method, $path, $body, $multipart);
     }
 
-    private function accountPath(): string
+    private function accountPath(?string $account = null): string
     {
-        $account = $this->config->getAccountId();
+        $account ??= $this->config->getAccountId();
         if (!preg_match('/^[a-f0-9]{32}$/D', $account)) {
             throw new CloudflareApiException(__('Enter a valid Cloudflare Account ID.'));
         }
@@ -144,9 +144,14 @@ class CloudflareApi
         return '/accounts/' . $account;
     }
 
-    private function send(string $method, string $path, ?array $body, bool $multipart): array
-    {
-        $token = trim((string) $this->config->getApiToken());
+    private function send(
+        string $method,
+        string $path,
+        ?array $body = null,
+        bool $multipart = false,
+        ?string $token = null
+    ): array {
+        $token = trim($token ?? (string) $this->config->getApiToken());
         if ($token === '' || preg_match('/\s/', $token)) {
             throw new CloudflareApiException(__('Enter a valid Cloudflare API token.'));
         }

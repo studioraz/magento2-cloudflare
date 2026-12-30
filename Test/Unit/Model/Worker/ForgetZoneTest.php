@@ -17,7 +17,6 @@ use PHPUnit\Framework\TestCase;
 use SR\Cloudflare\Config\CacheConfig;
 use SR\Cloudflare\Model\CloudflareApi;
 use SR\Cloudflare\Model\Worker\CacheEngine;
-use SR\Cloudflare\Model\Worker\Credentials;
 use SR\Cloudflare\Model\Worker\ForgetZone;
 use SR\Cloudflare\Model\ZoneDirectory;
 
@@ -69,8 +68,7 @@ class ForgetZoneTest extends TestCase
                 return true;
             }
         );
-        $flags->expects($canRemove ? self::once() : self::never())
-            ->method('deleteFlag')->with($key . '_verified');
+        $flags->expects(self::never())->method('deleteFlag');
         $configWriter = $this->createMock(WriterInterface::class);
         if ($savedSelection === null) {
             $configWriter->expects(self::never())->method('save');
@@ -100,7 +98,6 @@ class ForgetZoneTest extends TestCase
         $service = new ForgetZone(
             $config,
             $directory,
-            new Credentials($config, $api, $directory, $flags),
             $flags,
             $configWriter,
             $systemConfig,

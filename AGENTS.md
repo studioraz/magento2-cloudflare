@@ -1,5 +1,5 @@
 <!-- Managed by agent: keep guidance consistent with this module's source. -->
-<!-- Last updated: 2026-12-29 -->
+<!-- Last updated: 2026-12-30 -->
 
 # AGENTS.md
 
@@ -23,7 +23,7 @@ Use [Playwright](Test/Playwright/README.md) on local DDEV tunnels only. Run `cd 
 ## File Map
 - `CFWorker/FPC-worker.js` handles request normalization, Magento vary context, cacheability and diagnostics. Cache API entries are local to each data center. Magento supplies the public TTL on deployment.
 - `Plugin/AddCacheTagHeader.php` propagates tags in `etc/frontend/di.xml` and `etc/graphql/di.xml`. Only GraphQL requires a public policy and resolver tags on the final response. Keep `Plugin/ClearLogoutVary.php` after PageCache on storefront logout.
-- `Config/CacheConfig.php` and `etc/adminhtml/system.xml`: FPC settings, purge configuration, and hostname site tags.
+- `Config/CacheConfig.php` and `etc/adminhtml/system.xml` cover FPC settings, purge configuration and hostname site tags. Read `srcloudflare/cache/debug` only from Default Config, including Gateway logger lookups. Keep it independent of Worker Debug Mode.
 - `Model/Worker/RoutePlanner.php` plans apex and wildcard routes. Include the resolved Admin path in every zone. Apply storefront prefixes to customer, checkout, search, wishlist, Login as Customer and private block rendering. Keep REST, SOAP and `/sitemap.xml` at the root. Preserve literal custom routes and legacy substring matching.
 - `Model/CloudflareClient.php`, the cache observers and `Plugin/AfterLocalClean.php` publish through `Model/PurgeQueue/Publisher.php` after the outer commit and successful local cleanup.
 - `etc/communication.xml` and `etc/queue_*.xml` declare dedicated DB and AMQP transports. `CronConsumers` decorates only Magento's consumers runner. Keep the MySQL fallback reader independent of broker availability.
@@ -42,8 +42,8 @@ Use [Playwright](Test/Playwright/README.md) on local DDEV tunnels only. Run `cd 
 - Change the global cache application through `Model/Worker/CacheEngine.php`. Use `CacheConfig::CLOUDFLARE` (ID `888`). Other providers can use the former ID `3`. A successful write to `env.php` also updates the Magento `system` configuration hash before reinitializing configuration. Preserve the current engine until deployment and selected routes succeed.
 - Build the Magento settings and comparison hash in `Model/Worker/DeploymentConfiguration.php`. In `Model/Worker/Deploy.php`, read Cloudflare observability before every upload and preserve the full block. Only a missing Worker gets the Logs and Issues defaults. Exclude observability, tokens and cache namespace from the hash. Save the hash and versions only after upload, route synchronization and cache activation succeed. Mark partial failures incomplete.
 - `Plugin/Adminhtml/WorkerConfigurationNotice.php` compares effective configuration before and after a default-scope save. Keep saves local and deployment manual. `Model/Worker/ConfigurationStatus.php` compares against the last successful deployment for this account and Worker.
-- Use `CacheEngine::getSummary()` for global FPC values. Keep cache activity independent of Worker lookup failures. Show deployment details in the summary at both scopes, with Worker actions only in Default Config. Keep zone selection under Worker Configuration beside Worker Routes and retain `srcloudflare/worker/*` and `srcloudflare/cache/*` paths.
-- Show redeployment hints for Worker settings, routes and zones. Append the native TTL hint only for Cloudflare CDN, preserving existing tooltips. Test separate help and checkbox targets in the full form with Use system value checked and unchecked.
+- Use `CacheEngine::getSummary()` for global FPC values, independent of Worker lookup failures. Show deployment details at both scopes. Only Default Config has actions. Keep Validate Credentials and its inline result below API Token. Preview zones with read-only requests. Never persist previews or authorize a deployment from them.
+- Keep Worker Zones under Worker Configuration beside Worker Routes. Retain `srcloudflare/worker/*` and `srcloudflare/cache/*` paths. Start Deploy checks the saved token, selected zones and Cache Purge access before changing routes or uploading the Worker. Show redeployment hints for Worker settings, routes and zones. Append the native TTL hint only for Cloudflare CDN, preserving existing tooltips. Test separate help and checkbox targets with Use system value checked and unchecked.
 - Keep sending tag purges to deselected zones while the Worker still serves their routes. Verify a zone was deleted before removing its tracking. Skip stale deliveries when consumed.
 - Stored `Cache-Tag` values must preserve Magento tags and the hostname tag format from `CacheConfig::getSiteTag()` so PHP purge requests match Worker entries.
 - Install bypass routes before uploading the Worker. Verify route capacity, ownership, deployed headers, login/logout context separation, cookie expiry at the origin and purge behavior. Local mocks alone do not establish Cloudflare behavior.

@@ -16,23 +16,55 @@ use SR\Cloudflare\Model\ZoneDirectory;
 
 class CredentialsTest extends TestCase
 {
-    #[DataProvider('purgeOutcomes')]
-    public function testTestsSavedZonesAndBindsResultToTokenAndZoneSelection(bool $fails): void
+    #[DataProvider('previewCredentials')]
+    public function testPreviewsOnlyTheEnteredAccountAndToken(string $input, string $expected, array $zones): void
     {
-        $selected = ['zone-a'];
-        $token = 'test-token';
-        $record = null;
-        $zones = ['zone-a' => 'example.com', 'zone-b' => 'example.org'];
+        $account = str_repeat('b', 32);
         $config = $this->createMock(CacheConfig::class);
-        $config->method('getSelectedZoneIds')->willReturnCallback(static function () use (&$selected): array {
-            return $selected;
-        });
-        $config->method('getApiToken')->willReturnCallback(static function () use (&$token): string {
-            return $token;
-        });
+        $config->expects($input === '******' ? self::once() : self::never())->method('getApiToken')->willReturn('saved');
+        $config->expects(self::never())->method('getSelectedZoneIds');
         $api = $this->createMock(CloudflareApi::class);
-        $api->expects(self::once())->method('verifyToken');
-        $api->method('getZones')->willReturn($zones);
+        $api->expects(self::once())->method('verifyToken')->with($account, $expected);
+        $api->expects(self::once())->method('getZones')->with($account, $expected)->willReturn($zones);
+        $api->expects(self::never())->method('request');
+
+        self::assertSame($zones, (new Credentials($config, $api))->verify(strtoupper($account), $input));
+    }
+
+    public static function previewCredentials(): array
+    {
+        return [
+            'draft' => ['new-token', 'new-token', ['zone-a' => 'example.com']],
+            'unchanged mask' => ['******', 'saved', ['zone-b' => 'example.org']],
+            'active but no zones' => ['new-token', 'new-token', []],
+        ];
+    }
+
+    #[DataProvider('missingToken')]
+    public function testDoesNotFallBackToStoredCredentialsForAnEmptyInput(string $input, ?string $stored): void
+    {
+        $config = $this->createStub(CacheConfig::class);
+        $config->method('getApiToken')->willReturn($stored);
+        $api = $this->createMock(CloudflareApi::class);
+        $api->expects(self::never())->method('verifyToken');
+        $api->expects(self::never())->method('getZones');
+        $this->expectExceptionMessage('Enter a Cloudflare API token.');
+        (new Credentials($config, $api))->verify(str_repeat('b', 32), $input);
+    }
+
+    public static function missingToken(): array
+    {
+        return [
+            'cleared' => ['', 'saved'],
+            'whitespace' => ['  ', 'saved'],
+            'missing stored value' => ['******', null],
+        ];
+    }
+
+    #[DataProvider('purgeOutcomes')]
+    public function testChecksPurgePermissionDuringDeployment(bool $fails): void
+    {
+        $api = $this->createMock(CloudflareApi::class);
         $api->expects(self::once())->method('request')->willReturnCallback(
             static function (string $method, string $path, array $body) use ($fails): array {
                 self::assertSame('POST', $method);
@@ -44,33 +76,11 @@ class CredentialsTest extends TestCase
                 return [];
             }
         );
-        $flags = $this->createMock(FlagManager::class);
-        $flags->method('getFlagData')->willReturnCallback(static function () use (&$record): ?array {
-            return $record;
-        });
-        $flags->expects($fails ? self::never() : self::once())->method('saveFlag')->willReturnCallback(
-            static function (string $code, array $value) use (&$record): bool {
-                $record = $value;
-                return true;
-            }
-        );
-        $service = new Credentials($config, $api, new ZoneDirectory($config, $api, $this->createMock(FlagManager::class)), $flags);
-
         if ($fails) {
             $this->expectException(LocalizedException::class);
             $this->expectExceptionMessage('Could not verify Cache Purge in example.com.');
-            $service->verify();
-            return;
         }
-
-        self::assertSame($zones, $service->verify());
-        self::assertTrue($service->canDeploy(['zone-a' => 'example.com']));
-        $selected = ['zone-a', 'zone-b'];
-        self::assertFalse($service->canDeploy($zones));
-        self::assertFalse($service->canDeploy(['zone-a' => 'example.com']));
-        $selected = ['zone-a'];
-        $token = 'rotated-token';
-        self::assertFalse($service->canDeploy(['zone-a' => 'example.com']));
+        (new Credentials($this->createStub(CacheConfig::class), $api))->checkPurge(['zone-a' => 'example.com']);
     }
 
     public static function purgeOutcomes(): array
@@ -82,28 +92,16 @@ class CredentialsTest extends TestCase
     public function testNamesInaccessibleZonesBeforeCheckingPurge(?array $selection, array $routes): void
     {
         $availableZones = ['zone-a' => 'example.com'];
-        $config = $this->createMock(CacheConfig::class);
+        $config = $this->createStub(CacheConfig::class);
         $config->method('getSelectedZoneIds')->willReturn($selection);
-        $config->method('getApiToken')->willReturn('test-token');
         $api = $this->createMock(CloudflareApi::class);
-        $api->method('getZones')->willReturn($availableZones);
         $api->expects(self::never())->method('request');
-        $directoryFlags = $this->createMock(FlagManager::class);
+        $directoryFlags = $this->createStub(FlagManager::class);
         $directoryFlags->method('getFlagData')->willReturn(['routes' => $routes]);
-        $flags = $this->createMock(FlagManager::class);
-        $flags->method('getFlagData')->willReturn([
-            'token_hash' => hash('sha256', 'test-token'),
-            'zones' => ['zone-a', 'zone-b'],
-        ]);
-        $flags->expects(self::once())->method('deleteFlag');
-        $flags->expects(self::never())->method('saveFlag');
-        $service = new Credentials($config, $api, new ZoneDirectory($config, $api, $directoryFlags), $flags);
-
-        self::assertTrue($service->canDeploy($availableZones + ['zone-b' => 'example.org']));
-        self::assertFalse($service->canDeploy($availableZones));
+        $directory = new ZoneDirectory($config, $api, $directoryFlags);
         $this->expectException(LocalizedException::class);
         $this->expectExceptionMessage('The Cloudflare token cannot access the following Zone IDs: zone-b.');
-        $service->verify();
+        $directory->assertSelectedZonesAvailable($availableZones);
     }
 
     public static function inaccessibleZoneSelections(): array

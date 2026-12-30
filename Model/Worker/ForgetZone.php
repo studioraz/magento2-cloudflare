@@ -20,7 +20,6 @@ class ForgetZone
     public function __construct(
         private readonly CacheConfig $config,
         private readonly ZoneDirectory $directory,
-        private readonly Credentials $credentials,
         private readonly FlagManager $flags,
         private readonly WriterInterface $configWriter,
         private readonly ReinitableConfigInterface $systemConfig,
@@ -67,7 +66,7 @@ class ForgetZone
                 'unavailableZoneIds' => $this->directory->getUnavailableZoneIds($availableZones),
                 'selection' => $savedSelection,
                 'message' => (string) __(
-                    'Magento will skip pending purges for removed zone %1. Run Test Credentials before deploying.',
+                    'Magento will skip pending purges for removed zone %1.',
                     $zoneId
                 ),
             ];
@@ -90,7 +89,6 @@ class ForgetZone
             if ($selection !== null) {
                 $this->configWriter->save(CacheConfig::ZONE_SELECTION_PATH, $selection);
             }
-            $this->credentials->invalidate();
             $connection->commit();
         } catch (\Throwable $exception) {
             $connection->rollBack();

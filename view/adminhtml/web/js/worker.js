@@ -3,7 +3,8 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
 
     return function (config, element) {
         var summary = $(element),
-            zoneField = summary.closest('form').find('.sr-cloudflare-worker'),
+            form = summary.closest('form'),
+            zoneField = form.find('.sr-cloudflare-worker'),
             zoneFeedback = zoneField.find('[data-role="zone-feedback"]'),
             table = zoneField.find('[data-role="zones"]'),
             selection = zoneField.find('[data-role="zone-selection"]'),
@@ -15,13 +16,19 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             buttons = summary.find('button[data-action]'),
             deleteButton = buttons.filter('[data-action="delete"]'),
             deployButton = buttons.filter('[data-action="deploy"]'),
+            verifyButton = form.find('[data-action="verify"]'),
+            verification = $('#sr-cloudflare-credentials-result'),
             account = $('#srcloudflare_cache_account_id'),
+            token = $('#srcloudflare_cache_api_token'),
             workerName = $('#srcloudflare_worker_name'),
             deleteTarget = {
                 account_id: (account.val() || '').trim().toLowerCase(),
                 worker_name: (workerName.val() || '').trim()
             },
             statusRequest,
+            verificationRequest,
+            previewShown = false,
+            zonesReady = false,
             canDelete = false,
             canDeploy = false,
             busy = false,
@@ -31,8 +38,10 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
         zoneField.siblings('.tooltip').insertAfter(selectAll.closest('label'));
 
         function request(action, data) {
+            var target = {forget: zoneField, verify: verifyButton}[action] || summary;
+
             return $.ajax({
-                url: (action === 'forget' ? zoneField : summary).data(action + '-url'),
+                url: target.data(action + '-url'),
                 method: 'POST',
                 dataType: 'json',
                 data: $.extend({form_key: window.FORM_KEY}, data)
@@ -40,10 +49,13 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
         }
 
         function updateButtons() {
-            buttons.prop('disabled', busy || credentialsChanged);
-            deleteButton.prop('disabled', busy || !canDelete || credentialsChanged);
-            deployButton.prop('disabled', busy || !canDeploy || credentialsChanged || selection.val() !== savedSelection);
-            table.find('[data-role="forget-zone"]').prop('disabled', busy || credentialsChanged || selection.val() !== savedSelection);
+            var pending = busy || !!verificationRequest,
+                unsaved = credentialsChanged || selection.val() !== savedSelection;
+
+            verifyButton.prop('disabled', pending);
+            deleteButton.prop('disabled', pending || !canDelete || credentialsChanged);
+            deployButton.prop('disabled', pending || !canDeploy || !zonesReady || unsaved);
+            table.find('[data-role="forget-zone"]').prop('disabled', pending || unsaved);
         }
 
         function showZones(zones, unavailableZoneIds) {
@@ -53,6 +65,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                 all = value === 'all',
                 selected = all || value === 'none' ? [] : value.split(',');
 
+            zonesReady = zoneIds.length > 0 && !unavailableZoneIds.length;
             zoneIds.forEach(function (id) {
                 var checkbox = $('<input type="checkbox" data-role="select-zone">')
                     .val(id)
@@ -74,7 +87,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             });
             updateSelectAll();
             updateButtons();
-            table.prop('hidden', false);
+            table.prop('hidden', !zoneIds.length && !unavailableZoneIds.length);
         }
 
         function updateSelectAll() {
@@ -116,7 +129,9 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                     not_deployed: $t('Not Deployed')
                 },
                 hints = {
-                    required: $t('In Default Config, click Start Deploy in the Full Page Cache summary to apply saved changes to the selected zones.'),
+                    required: deployButton.length
+                        ? $t('Click Start Deploy to apply the saved changes to the selected zones.')
+                        : $t('Switch to Default Config and click Start Deploy to apply the saved changes to the selected zones.'),
                     incomplete: $t('The last operation did not finish. Resolve any errors and retry the operation.'),
                     unverified: $t('Magento cannot confirm that the active Worker version matches the saved settings.')
                 };
@@ -160,10 +175,13 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                 canDelete = response.canDelete === true && !!deleteTarget.account_id && !!deleteTarget.worker_name;
                 canDeploy = response.canDeploy === true;
                 updateButtons();
-                if (zoneField.length && response.zones) {
-                    showZones(response.zones, response.unavailableZoneIds || []);
-                } else if (response.zones === null) {
-                    zoneFeedback.text($t('Click Test Credentials in the Full Page Cache summary to load the zones.'));
+                if (zoneField.length && !previewShown) {
+                    if (response.zones) {
+                        showZones(response.zones, response.unavailableZoneIds || []);
+                    }
+                    if (response.zoneError || !response.zones || !Object.keys(response.zones).length) {
+                        zoneFeedback.text(response.zoneError || $t('Click Validate Credentials under API Token to load the zones.'));
+                    }
                 }
                 if (response.configurationStatus === 'not_configured') {
                     message.text($t('Save the Cloudflare Account ID and API token in Default Config.'));
@@ -203,46 +221,108 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
             });
         }
 
-        account.add(workerName).add('#srcloudflare_cache_api_token').on('input', function () {
+        account.add(token).on('input change', function () {
+            if (verificationRequest) {
+                verificationRequest.abort();
+            }
+            verification.empty().removeAttr('data-state');
+            previewShown = false;
+            table.prop('hidden', true);
+            zoneFeedback.text($t('Click Validate Credentials under API Token to load the zones.'));
+        });
+
+        account.add(token).add(workerName).on('input change', function () {
             credentialsChanged = true;
             updateButtons();
             if (statusRequest) {
                 statusRequest.abort();
             }
-            table.prop('hidden', true);
             details.prop('hidden', true);
             feedback.empty();
             message.text($t('Click Save Config to use the updated settings.'));
-            zoneFeedback.text($t('Save your changes to reload the zones.'));
             showConfigurationStatus('unsaved');
         });
 
-        function runAction(action, data) {
-            var refresh = action !== 'verify' || statusRequest.state() === 'pending',
-                result = action === 'forget' ? zoneFeedback : feedback;
+        verifyButton.on('click', function () {
+            var accountId = account.val().trim(),
+                apiToken = token.val();
 
-            if (busy || credentialsChanged) {
+            if (busy || verificationRequest) {
+                return;
+            }
+            if (!/^[a-f0-9]{32}$/i.test(accountId)) {
+                verification.attr('data-state', 'error').text($t('Enter a valid Cloudflare Account ID.'));
+                return;
+            }
+            if (!apiToken.trim()) {
+                verification.attr('data-state', 'error').text($t('Enter a Cloudflare API token.'));
+                return;
+            }
+            verification.attr('data-state', 'pending').text($t('Checking credentials…'));
+            verificationRequest = request('verify', {account_id: accountId, api_token: apiToken});
+            updateButtons();
+            verificationRequest.done(function (response) {
+                var count, result;
+
+                if (response.error || !response.zones) {
+                    verification.attr('data-state', 'error').text(response.error || $t('Could not validate credentials.'));
+                    return;
+                }
+                previewShown = true;
+                zoneFeedback.empty();
+                showZones(response.zones, response.unavailableZoneIds || []);
+                count = Object.keys(response.zones).length;
+                if (!count) {
+                    verification.attr('data-state', 'warning').text(
+                        $t('The token is active, but no zones are accessible. Check the Account ID and Zone Read permission.')
+                    );
+                    return;
+                }
+                result = count === 1 ? $t('Credentials valid. 1 accessible zone.') :
+                    $t('Credentials valid. %1 accessible zones.').replace('%1', count);
+                if (!zonesReady) {
+                    verification.attr('data-state', 'warning').text(
+                        $t('The token is active, but some saved zones are unavailable. Review Worker Zones before deploying.')
+                    );
+                } else {
+                    verification.attr('data-state', 'success').text(result);
+                }
+                if (selection.val() !== savedSelection || credentialsChanged) {
+                    zoneFeedback.text($t('Review the zone selection and click Save Config before deploying.'));
+                }
+            }).fail(function (xhr, state) {
+                if (state !== 'abort') {
+                    verification.attr('data-state', 'error').text($t('Could not validate credentials. Please try again.'));
+                }
+            }).always(function () {
+                verificationRequest = null;
+                updateButtons();
+            });
+        });
+
+        function runAction(action, data) {
+            var result = action === 'forget' ? zoneFeedback : feedback;
+
+            if (busy || verificationRequest || credentialsChanged) {
                 return;
             }
             if (action !== 'delete' && selection.val() !== savedSelection) {
                 result.text($t('Click Save Config to save the zone selection.'));
                 return;
             }
-            if (action === 'delete' && !canDelete) {
+            if ((action === 'delete' && !canDelete) || (action === 'deploy' && (!canDeploy || !zonesReady))) {
                 return;
             }
             if (statusRequest) {
                 statusRequest.abort();
             }
-            if (action === 'verify') {
-                canDeploy = false;
-            }
+            previewShown = false;
             busy = true;
             updateButtons();
             result.text($t('Contacting Cloudflare…'));
             request(action, data).done(function (response) {
                 var results = response.results || {},
-                    messages = [response.error || response.message || $t('Cloudflare credentials verified.')];
+                    messages = [response.error || response.message || $t('Operation completed.')];
 
                 if (credentialsChanged) {
                     return;
@@ -256,9 +336,6 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                     zoneFeedback.empty();
                     showZones(response.zones, response.unavailableZoneIds || []);
                 }
-                if (action === 'verify') {
-                    canDeploy = response.canDeploy === true;
-                }
                 Object.keys(results).forEach(function (domain) {
                     messages.push(domain + ' — ' + results[domain]);
                 });
@@ -270,7 +347,7 @@ define(['jquery', 'mage/translate', 'Magento_Ui/js/modal/confirm'], function ($,
                 result.text($t('The Cloudflare operation could not be completed.'));
             }).always(function () {
                 busy = false;
-                if (refresh && !credentialsChanged) {
+                if (!credentialsChanged) {
                     refreshDeployment();
                 } else {
                     updateButtons();

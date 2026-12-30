@@ -14,6 +14,16 @@ use SR\Cloudflare\Config\CacheConfig;
 
 class CacheConfigTest extends TestCase
 {
+    public function testCacheDebugUsesDefaultConfigForAllLoggersAndRemainsIndependentOfWorkerDebug(): void
+    {
+        $config = $this->createConfig(['srcloudflare/cache/debug' => '1', 'srcloudflare/worker/debug' => '0']);
+        self::assertTrue($config->isDebugEnabled());
+        self::assertSame('1', $config->getValue('debug'));
+        self::assertSame('1', $config->getValue('debug', 'cache', 2));
+        self::assertFalse($config->getWorkerDebug());
+        self::assertFalse($this->createConfig(['srcloudflare/cache/debug' => '0'])->isDebugEnabled());
+    }
+
     public function testNotFoundCachingDefaultsToYesAndCanBeDisabledGlobally(): void
     {
         $xml = simplexml_load_file(dirname(__DIR__, 3) . '/etc/config.xml');
